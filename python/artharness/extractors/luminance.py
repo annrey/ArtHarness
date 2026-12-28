@@ -8,6 +8,7 @@ from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 class LuminanceHistogramExtractor(BaseExtractor):
     name = "luminance_histogram"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():

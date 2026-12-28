@@ -31,6 +31,7 @@ def _count_components(mask: np.ndarray) -> int:
 
 class SilhouetteExtractor(BaseExtractor):
     name = "silhouette_check"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():

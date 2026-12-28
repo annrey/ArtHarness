@@ -187,3 +187,75 @@ rules:
     threshold: true
     severity: "warn"
     rationale: "记录内容凭证状态（P1 仅读取告警，P4 交付阶段再按法规写入）"
+  - id: "G-3D-VALID"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_validator"
+    metric: "error_count"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保导出 GLB/glTF 通过 glTF 2.0 结构合法性校验"
+  - id: "G-3D-TRI"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "triangle_count"
+    op: "<="
+    threshold: "$contract.triangles_max"
+    severity: "fail"
+    rationale: "守住各资产类型的三角面预算"
+  - id: "G-3D-TEX"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "max_texture_size_px"
+    op: "<="
+    threshold: "$contract.texture_max_px"
+    severity: "fail"
+    rationale: "防止 4K/8K 超大贴图静默进入游戏包体"
+  - id: "G-3D-MAT"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "material_slot_count"
+    op: "<="
+    threshold: "$contract.material_slots_max"
+    severity: "fail"
+    rationale: "控制材质槽与 Draw Call 数量"
+  - id: "G-3D-GROUND"
+    applies_to: ["character", "prop"]
+    extractor: "transform_check"
+    metric: "min_y_abs_offset_m"
+    op: "<="
+    threshold: 0.03
+    severity: "warn"
+    rationale: "避免模型导入引擎后悬空或深陷地面"
+  - id: "G-3D-PBR"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "pbr_channel_stats"
+    metric: "pbr_anomaly_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "拦截全金属塑料高光与纯黑/纯白漫反射异常"
+  - id: "G-3D-RIG"
+    applies_to: ["character"]
+    extractor: "rig_contract_check"
+    metric: "rig_contract_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保角色资产具备符合 humanoid_standard 契约的骨骼层级与命名"
+  - id: "G-3D-UV"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "uv_sanity_check"
+    metric: "uv_issue_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检查 UV 缺失、越界、退化三角形与高面积重叠"
+  - id: "G-3D-TURNTABLE"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "blender_turntable"
+    metric: "turntable_median_ciede2000"
+    op: "<="
+    threshold: 14.0
+    severity: "fail"
+    rationale: "多视角转台渲染图主色系须符合项目 CIE Lab 色板（未安装 Blender 且无缓存帧时自动标 untested）"

@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 
 VlmCaller = Callable[[Path, dict[str, Any], dict[str, Any]], dict[str, Any]]
+TurntableRenderer = Callable[[Path, Path, list[str]], list[Path]]
 
 
 @dataclass
@@ -21,6 +22,7 @@ class ExtractorContext:
     artifacts_dir: Path | None = None
     cache_dir: Path | None = None
     vlm_caller: VlmCaller | None = None
+    turntable_renderer: TurntableRenderer | None = None
 
 
 @dataclass
@@ -36,6 +38,7 @@ class ExtractorResult:
 
 class BaseExtractor:
     name: str = ""
+    supported_modality: str = "any"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         raise NotImplementedError

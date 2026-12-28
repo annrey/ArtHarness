@@ -11,9 +11,14 @@ import uvicorn
 import yaml
 
 from .adapters import (
+    SUPPORTED_3D_TOOLS,
     SUPPORTED_TOOLS,
     MidjourneyManualAdapter,
+    PreGateError,
+    ThreeDGenerationAdapter,
+    compile_3d_handoff,
     compile_prompt,
+    format_3d_handoff_text,
     format_compiled_prompt_text,
 )
 from .engine import append_human_override, evaluate_asset, load_spec, sha256_file, utc_now_iso
@@ -150,6 +155,7 @@ def cmd_ingest(
 @click.option("--type", "asset_type", default=None, help="Asset type (auto-read from provenance.json if omitted).")
 @click.option("--asset-id", default=None, help="Override asset_id.")
 @click.option("--offline", is_flag=True, default=False, help="Run local extractors only; mark VLM rules untested.")
+@click.option("--rules", "rules_csv", default=None, help="Optional comma-separated rule IDs to rerun partially.")
 @click.option("--output", "output_path", type=click.Path(path_type=Path), default=None, help="Explicit verdict.json output path.")
 def cmd_check(
     target: Path,
@@ -157,9 +163,10 @@ def cmd_check(
     asset_type: str | None,
     asset_id: str | None,
     offline: bool,
+    rules_csv: str | None,
     output_path: Path | None,
 ) -> None:
-    """Evaluate a 2D asset file or ingested asset directory and write immutable verdict.json."""
+    """Evaluate a 2D/3D asset file or ingested asset directory and write immutable verdict.json."""
     spec = load_spec(spec_path)
     asset_dir: Path | None = None
     existing_overrides: list[dict[str, Any]] = []
@@ -199,6 +206,11 @@ def cmd_check(
         click.echo("Missing --type (and no provenance.json found to infer asset_type).", err=True)
         sys.exit(1)
 
+    only_rules = (
+        [part.strip() for part in rules_csv.split(",") if part.strip()]
+        if rules_csv
+        else None
+    )
     artifacts_dir = (asset_dir / "renders") if asset_dir else None
     cache_dir = Path.cwd() / ".artharness" / "cache"
     verdict = evaluate_asset(
@@ -211,6 +223,7 @@ def cmd_check(
         offline=offline,
         artifacts_dir=artifacts_dir,
         cache_dir=cache_dir,
+        only_rules=only_rules,
         existing_overrides=existing_overrides,
     )
     vrd_out.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -424,6 +437,137 @@ def cmd_ingest_midjourney(
             offline=offline,
             artifacts_dir=res.asset_dir / "renders",
             cache_dir=root.resolve() / ".artharness" / "cache",
+        )
+        vrd_path = res.asset_dir / "verdict.json"
+        vrd_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        click.echo(f"{verdict['overall_status'].upper()} | {verdict['asset_id']} -> {vrd_path}")
+        if verdict["overall_status"] == "fail":
+            sys.exit(2)
+
+
+@main.command("compile-3d-handoff")
+@click.argument("spec_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--tool", required=True, type=click.Choice(list(SUPPORTED_3D_TOOLS)), help="Target 3D generation tool.")
+@click.option("--type", "asset_type", required=True, help="Asset type (character, prop, environment).")
+@click.option("--parent-2d", "parent_2d", type=click.Path(path_type=Path), default=None, help="Parent 2D asset dir or verdict.json to verify 2D pre-gate.")
+@click.option("--subject", default="", help="Optional asset subject description.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
+@click.option("--output", "output_path", type=click.Path(path_type=Path), default=None)
+def cmd_compile_3d_handoff(
+    spec_path: Path,
+    tool: str,
+    asset_type: str,
+    parent_2d: Path | None,
+    subject: str,
+    fmt: str,
+    output_path: Path | None,
+) -> None:
+    """Compile a 3D generation handoff packet for Tripo/Meshy/Hunyuan3D."""
+    spec = load_spec(spec_path)
+    try:
+        handoff = compile_3d_handoff(
+            spec,
+            tool=tool,
+            asset_type=asset_type,
+            parent_2d=parent_2d,
+            subject=subject,
+            spec_dir=spec_path.parent,
+        )
+    except PreGateError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(3)
+
+    rendered = (
+        json.dumps(handoff, ensure_ascii=False, indent=2)
+        if fmt == "json"
+        else format_3d_handoff_text(handoff)
+    )
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(rendered + "\n", encoding="utf-8")
+        click.echo(f"Compiled {tool} 3D handoff -> {output_path}")
+    else:
+        click.echo(rendered)
+
+
+@main.command("ingest-3d")
+@click.argument("glb_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--spec", "spec_path", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--tool", required=True, type=click.Choice(list(SUPPORTED_3D_TOOLS)), help="Upstream 3D tool.")
+@click.option("--type", "asset_type", required=True, help="3D asset type (character, prop, environment).")
+@click.option("--asset-id", required=True, help="3D asset ID.")
+@click.option("--parent-2d", "parent_2d", type=click.Path(path_type=Path), required=True, help="Parent 2D asset dir or verdict.json (enforces 2D pre-gate).")
+@click.option("--license-status", default="commercial_allowed_check_terms")
+@click.option("--batch-id", default=None)
+@click.option("--export-params-json", default="{}", help="JSON object of export/post-process parameters.")
+@click.option("--check/--no-check", "run_check", default=True, help="Immediately run 3D artharness check.")
+@click.option("--offline/--online", default=True)
+@click.option("--rules", "rules_csv", default=None, help="Optional comma-separated rule IDs to evaluate.")
+@click.option("--root", type=click.Path(path_type=Path), default=Path("."))
+def cmd_ingest_3d(
+    glb_path: Path,
+    spec_path: Path,
+    tool: str,
+    asset_type: str,
+    asset_id: str,
+    parent_2d: Path,
+    license_status: str,
+    batch_id: str | None,
+    export_params_json: str,
+    run_check: bool,
+    offline: bool,
+    rules_csv: str | None,
+    root: Path,
+) -> None:
+    """Bridge a Tripo/Meshy/Hunyuan3D GLB export after enforcing the 2D pre-gate."""
+    spec = load_spec(spec_path)
+    try:
+        export_params = json.loads(export_params_json)
+        if not isinstance(export_params, dict):
+            raise ValueError("--export-params-json must decode to a JSON object")
+    except Exception as exc:
+        click.echo(f"Invalid --export-params-json: {exc}", err=True)
+        sys.exit(1)
+
+    adapter = ThreeDGenerationAdapter()
+    try:
+        res = adapter.ingest_3d(
+            glb_path,
+            spec=spec,
+            tool=tool,
+            asset_type=asset_type,
+            asset_id=asset_id,
+            parent_2d=parent_2d,
+            license_status=license_status,
+            export_params=export_params,
+            root=root,
+            batch_id=batch_id,
+            spec_dir=spec_path.parent,
+        )
+    except PreGateError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(3)
+
+    click.echo(f"Ingested 3D asset ({tool}) {res.asset_id} -> {res.output_path}")
+    click.echo(f"Provenance written to {res.provenance_path}")
+
+    if run_check:
+        only_rules = (
+            [part.strip() for part in rules_csv.split(",") if part.strip()]
+            if rules_csv
+            else None
+        )
+        verdict = evaluate_asset(
+            res.output_path,
+            spec,
+            asset_type=asset_type,
+            asset_id=asset_id,
+            asset_dir=res.asset_dir,
+            spec_dir=spec_path.parent,
+            offline=offline,
+            artifacts_dir=res.asset_dir / "renders",
+            cache_dir=root.resolve() / ".artharness" / "cache",
+            only_rules=only_rules,
         )
         vrd_path = res.asset_dir / "verdict.json"
         vrd_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

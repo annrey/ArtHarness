@@ -14,6 +14,7 @@ def _rel_lum(rgb: np.ndarray) -> np.ndarray:
 
 class IconReadabilityExtractor(BaseExtractor):
     name = "icon_readability"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():

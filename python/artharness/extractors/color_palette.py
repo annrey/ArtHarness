@@ -48,6 +48,7 @@ def _deterministic_kmeans(
 
 class ColorPaletteLabExtractor(BaseExtractor):
     name = "color_palette_lab"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():

@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from .adapters import compile_prompt
+from .adapters import PreGateError, compile_3d_handoff, compile_prompt
 from .engine import append_human_override, load_spec
 from .report import collect_project_summary
 from .schemas import validate_harness_spec
@@ -28,6 +28,14 @@ class CompilePromptRequest(BaseModel):
     subject: str
     seed: int | None = None
     rework_adjustments: list[str] | None = None
+
+
+class Compile3dHandoffRequest(BaseModel):
+    spec_path: str
+    tool: str
+    asset_type: str
+    parent_2d_path: str | None = None
+    subject: str = ""
 
 
 def _find_verdict_path(assets_dir: Path, asset_id: str) -> Path | None:
@@ -166,6 +174,39 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, "compiled": compiled.to_dict()}
+
+    @app.post("/api/compile-3d-handoff")
+    def post_compile_3d_handoff(payload: Compile3dHandoffRequest) -> dict[str, Any]:
+        spec_path = (root / payload.spec_path).resolve()
+        if root not in spec_path.parents and spec_path != root:
+            raise HTTPException(status_code=400, detail="spec_path must reside inside project root")
+        if not spec_path.exists():
+            raise HTTPException(status_code=404, detail=f"Spec not found: {payload.spec_path}")
+
+        parent_2d: Path | None = None
+        if payload.parent_2d_path:
+            candidate = (root / payload.parent_2d_path).resolve()
+            if root not in candidate.parents and candidate != root:
+                raise HTTPException(
+                    status_code=400, detail="parent_2d_path must reside inside project root"
+                )
+            parent_2d = candidate
+
+        try:
+            spec = load_spec(spec_path)
+            handoff = compile_3d_handoff(
+                spec,
+                tool=payload.tool,
+                asset_type=payload.asset_type,
+                parent_2d=parent_2d,
+                subject=payload.subject,
+                spec_dir=spec_path.parent,
+            )
+        except PreGateError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "handoff": handoff}
 
     @app.post("/api/assets/{asset_id}/override")
     def post_override(asset_id: str, payload: OverrideRequest) -> dict[str, Any]:

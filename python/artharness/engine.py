@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from .extractors import EXTRACTOR_REGISTRY, ExtractorContext, ExtractorResult
-from .extractors.base import VlmCaller
+from .extractors.base import TurntableRenderer, VlmCaller
 from .schemas import validate_harness_spec, validate_verdict
 
 
@@ -114,6 +114,40 @@ def _build_rework_ticket(
             )
             if reasons:
                 prompt_adjustments.append(f"avoid violations: {reasons}")
+        elif ext == "gltf_validator":
+            errs = "; ".join(r.get("evidence", {}).get("errors", [])[:3])
+            suggestions.append(
+                f"[{r['rule_id']}] GLB/glTF 结构校验失败（错误数 {r['actual_value']}）：{errs or '请检查导出设置并重新导出 GLB'}。"
+            )
+        elif ext == "gltf_inspect":
+            suggestions.append(
+                f"[{r['rule_id']}] 3D 预算超标（{r['metric']} 实际 {r['actual_value']} / 期望 {r['expected']}），请在 Blender 中减面、合并材质槽或缩放贴图至契约上限。"
+            )
+        elif ext == "pbr_channel_stats":
+            suggestions.append(
+                f"[{r['rule_id']}] PBR 通道数值异常（实际 {r['actual_value']} / 期望 {r['expected']}），请检查 metallic/roughness 贴图通道（G=Roughness, B=Metallic）与 albedo 暗/白裁切。"
+            )
+        elif ext == "rig_contract_check":
+            missing = ", ".join(r.get("evidence", {}).get("missing_bones", []))
+            suggestions.append(
+                f"[{r['rule_id']}] 骨骼契约未满足（缺失/违规：{missing or r['actual_value']}），请按 humanoid_standard 补全并规范骨骼命名。"
+            )
+        elif ext == "uv_sanity_check":
+            issues = ", ".join(r.get("evidence", {}).get("issues", []))
+            suggestions.append(
+                f"[{r['rule_id']}] UV 异常（{issues or r['actual_value']}），请重新展 UV 并确保落入 0–1 象限、避免退化与大面积重叠。"
+            )
+        elif ext == "transform_check":
+            suggestions.append(
+                f"[{r['rule_id']}] 变换/接地异常（{r['metric']} 实际 {r['actual_value']} / 期望 {r['expected']}），请在 DCC 中 Apply Scale 并对齐模型底部至地面原点。"
+            )
+        elif ext == "blender_turntable":
+            suggestions.append(
+                f"[{r['rule_id']}] 多视角转台色板偏离（实际 {r['actual_value']} / 期望 {r['expected']}），请调整贴图配色靠拢规范色板：{palette_hint}。"
+            )
+            prompt_adjustments.append(
+                f"align 3D texture palette to: {palette_hint}"
+            )
         else:
             suggestions.append(
                 f"[{r['rule_id']}] 指标 {r['metric']} 未满足（实际 {r['actual_value']} / 期望 {r['expected']}）。"
@@ -134,6 +168,15 @@ def _build_rework_ticket(
     }
 
 
+def _infer_file_modality(asset_path: Path) -> str:
+    suffix = asset_path.suffix.lower()
+    if suffix in (".glb", ".gltf"):
+        return "3d"
+    if suffix in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".tif", ".tiff"):
+        return "2d"
+    return "unknown"
+
+
 def evaluate_asset(
     asset_path: Path,
     spec: dict[str, Any],
@@ -146,6 +189,8 @@ def evaluate_asset(
     artifacts_dir: Path | None = None,
     cache_dir: Path | None = None,
     vlm_caller: VlmCaller | None = None,
+    turntable_renderer: TurntableRenderer | None = None,
+    only_rules: list[str] | None = None,
     existing_overrides: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     resolved_id = asset_id or asset_path.stem
@@ -156,6 +201,27 @@ def evaluate_asset(
     applicable_rules = [
         r for r in spec.get("rules", []) if asset_type in r.get("applies_to", [])
     ]
+
+    # Modality-aware filtering ONLY when an asset type defines BOTH 2D and 3D rules
+    file_modality = _infer_file_modality(asset_path)
+    rule_modalities = {
+        EXTRACTOR_REGISTRY[r["extractor"]].supported_modality
+        for r in applicable_rules
+        if r.get("extractor") in EXTRACTOR_REGISTRY
+    }
+    if "2d" in rule_modalities and "3d" in rule_modalities and file_modality in ("2d", "3d"):
+        applicable_rules = [
+            r
+            for r in applicable_rules
+            if (
+                r.get("extractor") not in EXTRACTOR_REGISTRY
+                or EXTRACTOR_REGISTRY[r["extractor"]].supported_modality in ("any", file_modality)
+            )
+        ]
+
+    if only_rules:
+        wanted = {rid.strip() for rid in only_rules if rid.strip()}
+        applicable_rules = [r for r in applicable_rules if r["id"] in wanted]
 
     ctx = ExtractorContext(
         asset_path=asset_path,
@@ -169,6 +235,7 @@ def evaluate_asset(
         artifacts_dir=artifacts_dir,
         cache_dir=cache_dir,
         vlm_caller=vlm_caller,
+        turntable_renderer=turntable_renderer,
     )
 
     # Funnel execution: deterministic local extractors first, vlm_rubric last

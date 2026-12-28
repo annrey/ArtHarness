@@ -68,6 +68,7 @@ def _call_gemini(asset_path: Path, spec: dict[str, Any], api_key: str) -> dict[s
 
 class VlmRubricExtractor(BaseExtractor):
     name = "vlm_rubric"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if ctx.offline:

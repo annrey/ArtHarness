@@ -87,6 +87,7 @@ def _cached_descriptor(img_path: Path, cache_dir: Path | None) -> np.ndarray:
 
 class StyleEmbeddingExtractor(BaseExtractor):
     name = "style_embedding"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():

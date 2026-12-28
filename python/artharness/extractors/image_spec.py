@@ -10,6 +10,7 @@ from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 class ImageSpecExtractor(BaseExtractor):
     name = "image_spec_check"
+    supported_modality = "2d"
 
     def extract(self, ctx: ExtractorContext) -> ExtractorResult:
         if not ctx.asset_path.exists():
