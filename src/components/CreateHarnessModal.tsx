@@ -6,7 +6,12 @@ import type {
   StyleCategory,
   StyleHarness,
 } from '../types/harness';
-import { isValidHex, normalizeHex } from '../utils/harnessEngine';
+import {
+  DEFAULT_COMPLIANCE_TOLERANCES,
+  isDisciplineFrozen,
+  isValidHex,
+  normalizeHex,
+} from '../utils/harnessEngine';
 
 interface CreateHarnessModalProps {
   existingCount: number;
@@ -25,8 +30,8 @@ const CATEGORIES: StyleCategory[] = [
 const ALL_DISCIPLINES: { value: DisciplineType; label: string }[] = [
   { value: '2D', label: '2D 视觉' },
   { value: '3D', label: '3D 渲染' },
-  { value: 'SpatialAudio', label: '空间音频' },
-  { value: 'FilmGrading', label: '影视调色' },
+  { value: 'SpatialAudio', label: '空间音频（已冻结 · 远期规划）' },
+  { value: 'FilmGrading', label: '影视调色（已冻结 · 远期规划）' },
 ];
 
 export function CreateHarnessModal({
@@ -42,7 +47,6 @@ export function CreateHarnessModal({
   const [disciplines, setDisciplines] = useState<DisciplineType[]>([
     '2D',
     '3D',
-    'SpatialAudio',
   ]);
   const [coverImage, setCoverImage] = useState(STUDIO_PRESET_IMAGES[0].url);
   const [primaryHex, setPrimaryHex] = useState('#2D3640');
@@ -51,6 +55,7 @@ export function CreateHarnessModal({
   const [error, setError] = useState('');
 
   const toggleDiscipline = (d: DisciplineType) => {
+    if (isDisciplineFrozen(d)) return;
     setDisciplines((prev) =>
       prev.includes(d)
         ? prev.length > 1
@@ -77,7 +82,7 @@ export function CreateHarnessModal({
       return;
     }
     if (!projectScope.trim()) {
-      setError('请填写适用的影视或游戏项目范围。');
+      setError('请填写适用的游戏项目范围。');
       return;
     }
     if (
@@ -95,18 +100,18 @@ export function CreateHarnessModal({
       code: `SH-${nextNumber}`,
       name: name.trim(),
       subtitle:
-        subtitle.trim() || '自定义制片风格规范与跨管线约束基准',
+        subtitle.trim() || '自定义游戏风格规范与 2D/3D 约束基准',
       category,
       status: 'draft',
       version: 'v1.0',
       updatedAt: new Date().toISOString().slice(0, 10),
-      owner: owner.trim() || '美术指导团队',
+      owner: owner.trim() || '美术负责人',
       projectScope: projectScope.trim(),
       coverImage,
       disciplines,
       artDirectionNote:
         subtitle.trim() ||
-        '围绕 60-30-10 配色比例与统一明暗对比约束项目 2D/3D 与空间声景表现。',
+        '围绕 60-30-10 配色比例与统一明暗对比约束游戏 2D / 3D 资产表现。',
       palette: [
         {
           id: `sw-p-${Date.now()}`,
@@ -139,7 +144,7 @@ export function CreateHarnessModal({
         luminanceMin: 12,
         luminanceMax: 84,
         grainIntensity: 24,
-        maxColorDriftDeltaE: 18,
+        maxColorDriftDeltaE: 14,
         forbiddenMotifs: ['未授权高饱和霓虹色', '无层次死黑阴影'],
       },
       rules3D: {
@@ -152,16 +157,17 @@ export function CreateHarnessModal({
         fogDensity: 0.35,
       },
       rulesAudio: {
-        spatializer: 'Wwise / Dolby Atmos 3D 空间声场',
+        spatializer: '（P0 已冻结 · 远期规划）',
         rt60Min: 0.8,
         rt60Max: 2.2,
         targetLufs: -18,
         lufsTolerance: 2.0,
         eqProfile: '平衡全频',
         attenuationCurve: '对数自然衰减',
-        foleyPalette: ['环境自然底噪', '材质写实拟音'],
-        forbiddenAudioCues: ['脱离世界观的现代电子音效'],
+        foleyPalette: [],
+        forbiddenAudioCues: [],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: `ref-init-${Date.now()}`,
@@ -307,15 +313,19 @@ export function CreateHarnessModal({
             <span className="block text-xs text-[#9E9992]">约束覆盖管线</span>
             <div className="flex flex-wrap gap-2">
               {ALL_DISCIPLINES.map((d) => {
+                const frozen = isDisciplineFrozen(d.value);
                 const selected = disciplines.includes(d.value);
                 return (
                   <button
                     key={d.value}
                     type="button"
+                    disabled={frozen}
                     aria-pressed={selected}
                     onClick={() => toggleDiscipline(d.value)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-sm border transition-colors ${
-                      selected
+                      frozen
+                        ? 'bg-[#0B0B0D] border-[#1F1E24] text-[#5C5A56] cursor-not-allowed'
+                        : selected
                         ? 'bg-[#F4F1EA] border-[#F4F1EA] text-[#0A0A0B]'
                         : 'bg-[#0C0C0E] border-[#26252B] text-[#8E8A84] hover:text-[#F4F1EA]'
                     }`}

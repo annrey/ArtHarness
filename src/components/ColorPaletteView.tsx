@@ -1,4 +1,4 @@
-import { Check, Copy, Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, GitBranchPlus, Lock, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
   ColorSwatch,
@@ -10,6 +10,7 @@ import {
   formatSwatchRoleLabel,
   getContrastRatio,
   getHarnessSignatureHex,
+  hexToLab,
   hexToPerceivedLuminancePercent,
   isValidHex,
   normalizeHex,
@@ -26,6 +27,7 @@ interface ColorPaletteViewProps {
   ) => void;
   onAddSwatch: (harnessId: string, swatch: ColorSwatch) => void;
   onRemoveSwatch: (harnessId: string, swatchId: string) => void;
+  onBumpVersionToDraft: (harnessId: string) => void;
 }
 
 const SWATCH_ROLES: SwatchRole[] = [
@@ -52,6 +54,7 @@ export function ColorPaletteView({
   onUpdateSwatch,
   onAddSwatch,
   onRemoveSwatch,
+  onBumpVersionToDraft,
 }: ColorPaletteViewProps) {
   const [categoryFilter, setCategoryFilter] = useState<StyleCategory | '全部'>(
     '全部'
@@ -195,7 +198,7 @@ export function ColorPaletteView({
             分类配色谱系与 60-30-10 画面构图实验
           </h1>
           <p className="text-xs sm:text-sm text-[#9E9992]">
-            调整任意颜料色值时，右侧抽象构图与所有绑定资产的 ΔE 色差同步演进。
+            调整任意颜料色值时，右侧抽象构图与所有绑定资产的 CIEDE2000 ΔE00 色差同步计算。
           </p>
         </div>
 
@@ -329,52 +332,83 @@ export function ColorPaletteView({
             </div>
           </div>
 
+          {selectedHarness.status === 'locked' && (
+            <div className="p-3.5 bg-[#17140F] border border-[#5A4726] rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs text-[#EED5A4]">
+                <Lock className="w-4 h-4 text-[#E6B85C] shrink-0" aria-hidden="true" />
+                <span>
+                  该规范已冻结生效（只读），禁止直接修改色板。如需调整配色，请升版为新草稿。
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onBumpVersionToDraft(selectedHarness.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0A0A0B] bg-[#E6B85C] hover:bg-[#F0C875] rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+              >
+                <GitBranchPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>升版为新草稿</span>
+              </button>
+            </div>
+          )}
+
           {/* Sculptural Pigment Specimen Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             {selectedHarness.palette.map((sw) => {
+              const isLocked = selectedHarness.status === 'locked';
               const lum = hexToPerceivedLuminancePercent(sw.hex);
+              const lab = hexToLab(sw.hex);
               const inkClass = lum > 55 ? 'text-[#0A0A0B]' : 'text-[#F4F1EA]';
               return (
                 <div
                   key={sw.id}
                   className="bg-[#121215] border border-[#242329] rounded-md overflow-hidden flex flex-col"
                 >
-                  {/* Large Tactile Pigment Field (click color input to repaint live) */}
+                  {/* Large Tactile Pigment Field */}
                   <div
                     style={{ backgroundColor: sw.hex }}
                     className="relative h-28 p-4 flex flex-col justify-between transition-colors duration-200"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span
                         className={`font-mono text-xs font-medium tracking-wider ${inkClass}`}
                       >
                         {sw.hex}
                       </span>
-                      <label
-                        className={`text-[11px] font-mono cursor-pointer underline underline-offset-2 ${inkClass}`}
-                      >
-                        调色
-                        <input
-                          type="color"
-                          aria-label={`选择 ${sw.name} 颜色`}
-                          value={
-                            isValidHex(sw.hex) ? normalizeHex(sw.hex) : '#000000'
-                          }
-                          onChange={(e) =>
-                            onUpdateSwatch(selectedHarness.id, sw.id, {
-                              hex: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="sr-only"
-                        />
-                      </label>
+                      {!isLocked && (
+                        <label
+                          className={`text-[11px] font-mono cursor-pointer underline underline-offset-2 ${inkClass}`}
+                        >
+                          调色
+                          <input
+                            type="color"
+                            aria-label={`选择 ${sw.name} 颜色`}
+                            value={
+                              isValidHex(sw.hex) ? normalizeHex(sw.hex) : '#000000'
+                            }
+                            onChange={(e) =>
+                              onUpdateSwatch(selectedHarness.id, sw.id, {
+                                hex: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
                     </div>
                     <div className="flex items-end justify-between gap-2">
-                      <span
-                        className={`font-editorial text-xl font-semibold ${inkClass}`}
-                      >
-                        {sw.name}
-                      </span>
+                      <div>
+                        <span
+                          className={`font-editorial text-xl font-semibold block ${inkClass}`}
+                        >
+                          {sw.name}
+                        </span>
+                        <span
+                          className={`font-mono text-[10px] opacity-85 ${inkClass}`}
+                        >
+                          L* {lab.L.toFixed(1)} · a* {lab.a.toFixed(1)} · b*{' '}
+                          {lab.b.toFixed(1)}
+                        </span>
+                      </div>
                       <span
                         className={`font-mono text-sm font-medium tabular-nums ${inkClass}`}
                       >
@@ -388,6 +422,7 @@ export function ColorPaletteView({
                     <div className="grid grid-cols-12 gap-2">
                       <input
                         type="text"
+                        disabled={isLocked}
                         aria-label={`编辑色名 ${sw.name}`}
                         value={sw.name}
                         onChange={(e) =>
@@ -395,10 +430,11 @@ export function ColorPaletteView({
                             name: e.target.value,
                           })
                         }
-                        className="col-span-6 h-8 px-2.5 bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm focus:outline-none focus:border-[#F4F1EA]"
+                        className="col-span-6 h-8 px-2.5 bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm focus:outline-none focus:border-[#F4F1EA] disabled:opacity-55 disabled:cursor-not-allowed"
                       />
                       <input
                         type="text"
+                        disabled={isLocked}
                         aria-label={`${sw.name} HEX 色值`}
                         value={sw.hex}
                         onChange={(e) =>
@@ -406,10 +442,11 @@ export function ColorPaletteView({
                             hex: e.target.value.toUpperCase(),
                           })
                         }
-                        className="col-span-4 h-8 px-2 font-mono bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm focus:outline-none focus:border-[#F4F1EA]"
+                        className="col-span-4 h-8 px-2 font-mono bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm focus:outline-none focus:border-[#F4F1EA] disabled:opacity-55 disabled:cursor-not-allowed"
                       />
                       <input
                         type="number"
+                        disabled={isLocked}
                         min={1}
                         max={100}
                         aria-label={`${sw.name} 占比百分比`}
@@ -422,12 +459,13 @@ export function ColorPaletteView({
                             ),
                           })
                         }
-                        className="col-span-2 h-8 px-1.5 font-mono text-right bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm tabular-nums"
+                        className="col-span-2 h-8 px-1.5 font-mono text-right bg-[#0D0D10] border border-[#242329] text-[#F4F1EA] rounded-sm tabular-nums disabled:opacity-55 disabled:cursor-not-allowed"
                       />
                     </div>
 
                     <div className="flex items-center gap-2">
                       <select
+                        disabled={isLocked}
                         aria-label={`${sw.name} 色彩角色`}
                         value={sw.role}
                         onChange={(e) =>
@@ -435,7 +473,7 @@ export function ColorPaletteView({
                             role: e.target.value as SwatchRole,
                           })
                         }
-                        className="flex-1 h-8 px-2 bg-[#0D0D10] border border-[#242329] text-[#D8D4CC] rounded-sm"
+                        className="flex-1 h-8 px-2 bg-[#0D0D10] border border-[#242329] text-[#D8D4CC] rounded-sm disabled:opacity-55 disabled:cursor-not-allowed"
                       >
                         {SWATCH_ROLES.map((r) => (
                           <option key={r} value={r}>
@@ -443,7 +481,7 @@ export function ColorPaletteView({
                           </option>
                         ))}
                       </select>
-                      {selectedHarness.palette.length > 1 && (
+                      {!isLocked && selectedHarness.palette.length > 1 && (
                         <button
                           type="button"
                           aria-label={`删除色块 ${sw.name}`}
@@ -459,6 +497,7 @@ export function ColorPaletteView({
 
                     <input
                       type="text"
+                      disabled={isLocked}
                       aria-label={`${sw.name} 用途说明`}
                       value={sw.usageNote}
                       onChange={(e) =>
@@ -466,7 +505,7 @@ export function ColorPaletteView({
                           usageNote: e.target.value,
                         })
                       }
-                      className="w-full h-7 px-2 text-[11px] bg-transparent border-b border-[#222126] text-[#9E9992] focus:outline-none focus:border-[#F4F1EA]"
+                      className="w-full h-7 px-2 text-[11px] bg-transparent border-b border-[#222126] text-[#9E9992] focus:outline-none focus:border-[#F4F1EA] disabled:opacity-55 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -475,72 +514,74 @@ export function ColorPaletteView({
           </div>
 
           {/* Add New Swatch Form */}
-          <form
-            onSubmit={handleAddSwatchSubmit}
-            className="pt-6 border-t border-[#222126] space-y-3"
-          >
-            <div className="text-xs font-medium text-[#EAE6DD]">
-              追加新颜料到本方案
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-3 flex items-center gap-2">
-                <input
-                  type="color"
-                  aria-label="新增色块取色器"
-                  value={isValidHex(newHex) ? normalizeHex(newHex) : '#C86D4E'}
-                  onChange={(e) => setNewHex(e.target.value.toUpperCase())}
-                  className="w-9 h-9 rounded-sm border border-[#26252B] bg-transparent cursor-pointer shrink-0"
-                />
+          {selectedHarness.status !== 'locked' && (
+            <form
+              onSubmit={handleAddSwatchSubmit}
+              className="pt-6 border-t border-[#222126] space-y-3"
+            >
+              <div className="text-xs font-medium text-[#EAE6DD]">
+                追加新颜料到本方案
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-3 flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="新增色块取色器"
+                    value={isValidHex(newHex) ? normalizeHex(newHex) : '#C86D4E'}
+                    onChange={(e) => setNewHex(e.target.value.toUpperCase())}
+                    className="w-9 h-9 rounded-sm border border-[#26252B] bg-transparent cursor-pointer shrink-0"
+                  />
+                  <input
+                    type="text"
+                    aria-label="新增色块 HEX"
+                    value={newHex}
+                    onChange={(e) => setNewHex(e.target.value.toUpperCase())}
+                    placeholder="#C86D4E"
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+                  />
+                </div>
                 <input
                   type="text"
-                  aria-label="新增色块 HEX"
-                  value={newHex}
-                  onChange={(e) => setNewHex(e.target.value.toUpperCase())}
-                  placeholder="#C86D4E"
-                  className="w-full h-9 px-2.5 text-xs font-mono bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+                  aria-label="新增色块名称"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="颜料名称（如：月白霜）"
+                  className="sm:col-span-3 h-9 px-3 text-xs bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
                 />
-              </div>
-              <input
-                type="text"
-                aria-label="新增色块名称"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="颜料名称（如：月白霜）"
-                className="sm:col-span-3 h-9 px-3 text-xs bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
-              />
-              <select
-                aria-label="新增色块角色"
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value as SwatchRole)}
-                className="sm:col-span-3 h-9 px-2 text-xs bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
-              >
-                {SWATCH_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {formatSwatchRoleLabel(r)}
-                  </option>
-                ))}
-              </select>
-              <div className="sm:col-span-3 flex gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  aria-label="新增色块占比"
-                  value={newProportion}
-                  onChange={(e) => setNewProportion(Number(e.target.value))}
-                  className="w-16 h-9 px-2 text-xs font-mono text-right bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm tabular-nums"
-                />
-                <button
-                  type="submit"
-                  className="flex-1 inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm whitespace-nowrap"
+                <select
+                  aria-label="新增色块角色"
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as SwatchRole)}
+                  className="sm:col-span-3 h-9 px-2 text-xs bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm"
                 >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>添加</span>
-                </button>
+                  {SWATCH_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {formatSwatchRoleLabel(r)}
+                    </option>
+                  ))}
+                </select>
+                <div className="sm:col-span-3 flex gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    aria-label="新增色块占比"
+                    value={newProportion}
+                    onChange={(e) => setNewProportion(Number(e.target.value))}
+                    className="w-16 h-9 px-2 text-xs font-mono text-right bg-[#121215] border border-[#26252B] text-[#F4F1EA] rounded-sm tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    className="flex-1 inline-flex items-center justify-center gap-1 h-9 px-3 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>添加</span>
+                  </button>
+                </div>
               </div>
-            </div>
-            {addError && <p className="text-xs text-[#E57373]">{addError}</p>}
-          </form>
+              {addError && <p className="text-xs text-[#E57373]">{addError}</p>}
+            </form>
+          )}
         </div>
 
         {/* Right 4 cols: Live 60-30-10 Architectural Composition + Contrast Matrix */}

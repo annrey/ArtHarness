@@ -20,6 +20,8 @@ export default function App() {
     setActiveHarnessId,
     createHarness,
     updateHarness,
+    setHarnessStatus,
+    bumpHarnessVersionToDraft,
     deleteHarness,
     addReferenceToHarness,
     updateSwatch,
@@ -65,7 +67,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `style-harness-workspace-${new Date()
+    a.download = `art-harness-workspace-${new Date()
       .toISOString()
       .slice(0, 10)}.json`;
     a.click();
@@ -127,6 +129,8 @@ export default function App() {
             activeHarnessId={workspace.activeHarnessId}
             onSelectHarness={setActiveHarnessId}
             onUpdateHarness={updateHarness}
+            onSetHarnessStatus={setHarnessStatus}
+            onBumpVersionToDraft={bumpHarnessVersionToDraft}
             onDeleteHarness={deleteHarness}
             onJumpToAssets={handleInspectAssets}
           />
@@ -140,6 +144,7 @@ export default function App() {
             onUpdateSwatch={updateSwatch}
             onAddSwatch={addSwatch}
             onRemoveSwatch={removeSwatch}
+            onBumpVersionToDraft={bumpHarnessVersionToDraft}
           />
         )}
 
@@ -163,7 +168,7 @@ export default function App() {
       <footer className="relative z-10 border-t border-[#1E1D22] py-6">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#7C7872]">
           <span>
-            画枢 StyleHarness · 跨 2D / 3D / 空间音频的影视与游戏风格约束画册（本地存储与同浏览器多标签实时同步）
+            ArtHarness · 游戏优先的 2D / 3D 美术风格约束与资产门禁（P0 本地存储 · 空间音频与影视调色已冻结）
           </span>
           <button
             type="button"

@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "notes": "示例模板（请复制为 manifest.json 并填入你自己的 20 张种子游戏图：10 pass + 10 reject）。本仓库不包含示例图片。",
+  "items": [
+    {
+      "file": "images/example_pass_01.png",
+      "asset_type": "character",
+      "human_label": "pass",
+      "failed_reasons": []
+    },
+    {
+      "file": "images/example_reject_01.png",
+      "asset_type": "character",
+      "human_label": "reject",
+      "failed_reasons": [
+        "R-COLOR-01",
+        "高饱和霓虹边缘违背项目配色规范"
+      ]
+    },
+    {
+      "file": "images/example_reject_02.png",
+      "asset_type": "ui_icon",
+      "human_label": "reject",
+      "failed_reasons": [
+        "64x64 缩略图下剪影难以辨识"
+      ]
+    }
+  ]
+}
