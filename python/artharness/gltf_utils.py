@@ -356,9 +356,9 @@ def _validate_structure(loaded: LoadedGltf) -> None:
 
 
 def parse_gltf(path: Path) -> LoadedGltf:
-    """Parse a binary .glb or JSON .gltf file without crashing on corrupted inputs."""
+    """Parse a binary .glb/.vrm or JSON .gltf file without crashing on corrupted inputs."""
     suffix = path.suffix.lower()
-    fmt = "glb" if suffix == ".glb" else "gltf"
+    fmt = "glb" if suffix in (".glb", ".vrm") else "gltf"
     loaded = LoadedGltf(path=path, format=fmt)
 
     if not path.exists():

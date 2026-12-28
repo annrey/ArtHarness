@@ -6,6 +6,7 @@ from .c2pa_inspect import C2paInspectExtractor
 from .color_palette import ColorPaletteLabExtractor
 from .gltf_inspect import GltfInspectExtractor
 from .gltf_validator import GltfValidatorExtractor
+from .godot_material import GodotMaterialExtractor
 from .icon_readability import IconReadabilityExtractor
 from .image_spec import ImageSpecExtractor
 from .luminance import LuminanceHistogramExtractor
@@ -35,6 +36,8 @@ EXTRACTOR_REGISTRY: dict[str, BaseExtractor] = {
     "uv_sanity_check": UvSanityCheckExtractor(),
     "transform_check": TransformCheckExtractor(),
     "blender_turntable": BlenderTurntableExtractor(),
+    # Engine material extractors
+    "godot_material_check": GodotMaterialExtractor(),
     # Cross-modal provenance & content credentials
     "c2pa_inspect": C2paInspectExtractor(),
     "provenance_check": ProvenanceCheckExtractor(),

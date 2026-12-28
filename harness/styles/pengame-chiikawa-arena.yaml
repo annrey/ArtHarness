@@ -1,0 +1,176 @@
+schema_version: "1.0"
+id: "pengame-chiikawa-arena"
+name: "喷射萌战（PENGAME）"
+version: "0.1.0"
+status: "draft"
+target_engines: ["threejs", "web"]
+
+style_dna:
+  positive_description: >
+    2D-in-3D 平涂赛璐珞 Q 版角色美学（参考 createLulu.mjs 与 heroSurfaces.ts）：
+    纯净珍珠白/肤色亮面填充（无发灰 3D 脏阴影），搭配薄荷青、深海蓝、黄铜金与薰衣草紫点缀，
+    外加清晰的深墨色反向法线轮廓线（#16161A）。
+  negative_description: >
+    避免发灰发脏的写实 PBR 阴影、无轮廓线糊边、高噪点照片纹理与骨骼命名缺失。
+  shape_language:
+    silhouette: "Q 版 2D 感圆润剪影，发型与饰品具备清晰外轮廓"
+    linework: "统一深墨色法线外扩轮廓线（#16161A / #23233E）"
+    detail_density: "面部表情与眼妆清晰，服装与发丝大色块平涂"
+  palette:
+    colorspace: "CIE-Lab"
+    swatches:
+      - name: "珍珠白"
+        hex: "#F4F6FF"
+        role: "primary_body"
+        target_proportion: 0.30
+        tolerance_proportion: 0.20
+      - name: "薄荷青"
+        hex: "#22CEB0"
+        role: "team_accent"
+        target_proportion: 0.15
+        tolerance_proportion: 0.10
+      - name: "深海蓝"
+        hex: "#163350"
+        role: "dark_cloth"
+        target_proportion: 0.15
+        tolerance_proportion: 0.10
+      - name: "墨色描边"
+        hex: "#23233E"
+        role: "outline_ink"
+        target_proportion: 0.10
+        tolerance_proportion: 0.08
+      - name: "黄铜金"
+        hex: "#F6BD58"
+        role: "trim_metal"
+        target_proportion: 0.08
+        tolerance_proportion: 0.08
+      - name: "瓷白肤色"
+        hex: "#FFDDCD"
+        role: "skin"
+        target_proportion: 0.10
+        tolerance_proportion: 0.08
+      - name: "深青"
+        hex: "#117E83"
+        role: "secondary_accent"
+        target_proportion: 0.06
+        tolerance_proportion: 0.06
+      - name: "薰衣草紫"
+        hex: "#998CCC"
+        role: "soft_accent"
+        target_proportion: 0.06
+        tolerance_proportion: 0.06
+  references: []
+  directives:
+    must:
+      - "角色模型需符合 VRM 1.0 humanoid_standard 骨骼映射与基础表情绑定"
+      - "保持亮面纯净平涂感与清晰外轮廓"
+    must_not:
+      - "出现发灰发脏的写实照片贴图或缺失关键人形骨骼"
+    prefer:
+      - "优先使用 MToon 风格着色与受控材质槽数量"
+
+generation_profiles:
+  universal:
+    export_format: "vrm"
+    shader_style: "VRMC_materials_mtoon"
+
+asset_contracts:
+  character:
+    triangles_max: 25000
+    texture_max_px: 2048
+    material_slots_max: 12
+    rig_standard: "humanoid_standard"
+    export_format: "vrm"
+    axis_up: "Y"
+    unit_scale: "meters"
+    naming_pattern: "^[a-z0-9_]+$"
+
+rules:
+  - id: "G-3D-VALID"
+    applies_to: ["character"]
+    extractor: "gltf_validator"
+    metric: "error_count"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保 VRM 1.0 / GLB 二进制结构完全合法"
+  - id: "G-3D-TRI"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "triangle_count"
+    op: "<="
+    threshold: "$contract.triangles_max"
+    severity: "fail"
+    rationale: "控制浏览器多人对战角色三角面预算"
+  - id: "G-3D-TEX"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "max_texture_size_px"
+    op: "<="
+    threshold: "$contract.texture_max_px"
+    severity: "fail"
+    rationale: "防止超大贴图拖慢 WebGL 显存与首屏加载"
+  - id: "G-3D-MAT"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "material_slot_count"
+    op: "<="
+    threshold: "$contract.material_slots_max"
+    severity: "fail"
+    rationale: "控制材质槽与 WebGL Draw Call"
+  - id: "G-3D-GROUND"
+    applies_to: ["character"]
+    extractor: "transform_check"
+    metric: "min_y_abs_offset_m"
+    op: "<="
+    threshold: 0.05
+    severity: "warn"
+    rationale: "避免角色脚底悬空或深陷地面"
+  - id: "G-3D-PBR"
+    applies_to: ["character"]
+    extractor: "pbr_channel_stats"
+    metric: "pbr_anomaly_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "提醒检查默认 metallicFactor/roughnessFactor 及纯白肤色裁切"
+  - id: "G-3D-RIG"
+    applies_to: ["character"]
+    extractor: "rig_contract_check"
+    metric: "rig_contract_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保角色符合 VRM 1.0 VRMC_vrm humanoid_standard 骨骼契约"
+  - id: "G-3D-UV"
+    applies_to: ["character"]
+    extractor: "uv_sanity_check"
+    metric: "uv_issue_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检查角色网格是否存在缺失 UV、越界或重叠"
+  - id: "G-3D-TURNTABLE"
+    applies_to: ["character"]
+    extractor: "blender_turntable"
+    metric: "turntable_median_ciede2000"
+    op: "<="
+    threshold: 16.0
+    severity: "fail"
+    rationale: "多视角转台复检角色色板（无 Blender 且无缓存帧时标 untested）"
+  - id: "G-PROV-LIC"
+    applies_to: ["character"]
+    extractor: "provenance_check"
+    metric: "has_license_status"
+    op: "=="
+    threshold: true
+    severity: "fail"
+    rationale: "必须记录模型来源与授权状态"
+  - id: "G-PROV-C2PA"
+    applies_to: ["character"]
+    extractor: "c2pa_inspect"
+    metric: "c2pa_present"
+    op: "=="
+    threshold: true
+    severity: "warn"
+    rationale: "记录 VRM 内容凭证状态"

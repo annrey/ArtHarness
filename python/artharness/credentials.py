@@ -168,14 +168,14 @@ def embed_implicit_label(
         _embed_png(src_path, dest_path, payload)
     elif suffix in (".jpg", ".jpeg"):
         _embed_jpeg(src_path, dest_path, payload)
-    elif suffix == ".glb":
+    elif suffix in (".glb", ".vrm"):
         _embed_glb(src_path, dest_path, payload)
     elif suffix == ".gltf":
         _embed_gltf(src_path, dest_path, payload)
     else:
         raise ValueError(
             f"Unsupported format for implicit label embedding: {suffix!r} "
-            "(supported: .png, .jpg, .jpeg, .glb, .gltf)"
+            "(supported: .png, .jpg, .jpeg, .glb, .vrm, .gltf)"
         )
 
     c2pa_signing_mode = "unsigned_metadata_embed"
@@ -254,7 +254,7 @@ def read_embedded_implicit_label(path: Path) -> dict[str, Any] | None:
                 pos += 2 + seg_len
             return None
 
-        if suffix in (".glb", ".gltf"):
+        if suffix in (".glb", ".vrm", ".gltf"):
             loaded = parse_gltf(path)
             if not loaded.gltf:
                 return None
