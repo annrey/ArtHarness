@@ -1,5 +1,6 @@
 import { RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { ArtReferenceView } from './components/ArtReferenceView';
 import { ColorPaletteView } from './components/ColorPaletteView';
 import { CreateHarnessModal } from './components/CreateHarnessModal';
 import { HarnessEditorView } from './components/HarnessEditorView';
@@ -141,6 +142,8 @@ export default function App() {
             onRemoveSwatch={removeSwatch}
           />
         )}
+
+        {activeTab === 'references' && <ArtReferenceView />}
 
         {activeTab === 'assets' && (
           <ProjectAssetsView
