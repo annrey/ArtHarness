@@ -1,0 +1,6 @@
+{
+  "name": "画枢 StyleHarness — 美术风格与多模态制片约束看板",
+  "description": "面向影视与游戏制片团队的美术风格灵感看板与多模态风格约束（Harness）系统，分类管理画风、配色方案及 2D/3D/空间音频规范，并实时关联校验项目资产。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
