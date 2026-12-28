@@ -1,7 +1,7 @@
 import { Menu, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 
-export type WorkspaceTab = 'board' | 'harness' | 'palettes' | 'assets';
+export type WorkspaceTab = 'board' | 'harness' | 'palettes' | 'assets' | 'references';
 
 interface TopBarProps {
   activeTab: WorkspaceTab;
@@ -15,6 +15,7 @@ const NAV_ITEMS: { id: WorkspaceTab; label: string }[] = [
   { id: 'harness', label: '约束工坊' },
   { id: 'palettes', label: '颜料画室' },
   { id: 'assets', label: '资产台账' },
+  { id: 'references', label: '美术参考' },
 ];
 
 export function TopBar({
@@ -43,7 +44,7 @@ export function TopBar({
         {/* Zone 2: Clean Single-Line Editorial Navigation */}
         <nav
           aria-label="主工作区导航"
-          className="hidden md:flex items-center gap-8"
+          className="hidden lg:flex items-center gap-6"
         >
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
@@ -88,7 +89,7 @@ export function TopBar({
             aria-label={mobileMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-md border border-[#26252B] text-[#D8D4CC] hover:bg-[#141417] transition-colors"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-md border border-[#26252B] text-[#D8D4CC] hover:bg-[#141417] transition-colors"
           >
             {mobileMenuOpen ? (
               <X className="w-5 h-5" aria-hidden="true" />
@@ -103,7 +104,7 @@ export function TopBar({
       {mobileMenuOpen && (
         <nav
           aria-label="移动端主导航"
-          className="md:hidden border-t border-[#222126] bg-[#0F0F12] px-4 py-2 flex flex-col gap-1"
+          className="lg:hidden border-t border-[#222126] bg-[#0F0F12] px-4 py-2 flex flex-col gap-1"
         >
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
