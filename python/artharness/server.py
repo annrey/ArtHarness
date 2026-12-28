@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .adapters import PreGateError, compile_3d_handoff, compile_prompt
+from .delivery import build_delivery_bundle, evaluate_engine_import_gate
 from .engine import append_human_override, load_spec
 from .report import collect_project_summary
 from .schemas import validate_harness_spec
@@ -36,6 +37,14 @@ class Compile3dHandoffRequest(BaseModel):
     asset_type: str
     parent_2d_path: str | None = None
     subject: str = ""
+
+
+class VerifyImportRequest(BaseModel):
+    target_path: str
+    engine: str = "godot"
+    spec_path: str | None = None
+    strict: bool = True
+    require_implicit_label: bool = False
 
 
 def _find_verdict_path(assets_dir: Path, asset_id: str) -> Path | None:
@@ -223,5 +232,48 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, "verdict": updated}
+
+    @app.post("/api/verify-import")
+    def post_verify_import(payload: VerifyImportRequest) -> dict[str, Any]:
+        target = (root / payload.target_path).resolve()
+        if root not in target.parents and target != root:
+            raise HTTPException(status_code=400, detail="target_path must reside inside project root")
+
+        spec = None
+        if payload.spec_path:
+            spec_path = (root / payload.spec_path).resolve()
+            if root not in spec_path.parents and spec_path != root:
+                raise HTTPException(status_code=400, detail="spec_path must reside inside project root")
+            if not spec_path.exists():
+                raise HTTPException(status_code=404, detail=f"Spec not found: {payload.spec_path}")
+            try:
+                spec = load_spec(spec_path)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            result = evaluate_engine_import_gate(
+                target,
+                target_engine=payload.engine,
+                spec=spec,
+                strict=payload.strict,
+                require_implicit_label=payload.require_implicit_label,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "gate": result}
+
+    @app.get("/api/delivery-preview")
+    def get_delivery_preview(engine: str = "godot") -> dict[str, Any]:
+        try:
+            manifest = build_delivery_bundle(
+                root / "assets",
+                output_dir=None,
+                target_engine=engine,
+                dry_run=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "manifest": manifest}
 
     return app
