@@ -1,0 +1,404 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  HardDrive,
+  RefreshCw,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  fetchLocalAssets,
+  fetchLocalHealth,
+  fetchLocalSpecs,
+  formatOverrideDecisionLabel,
+  formatVerdictStatusLabel,
+  submitHumanOverride,
+  type DiskAssetEntry,
+  type DiskSpecSummary,
+  type HumanOverrideDecision,
+} from '../../utils/localApiClient';
+
+export function LocalDiskAssetsPanel() {
+  const [loading, setLoading] = useState(true);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [assets, setAssets] = useState<DiskAssetEntry[]>([]);
+  const [specs, setSpecs] = useState<DiskSpecSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const [reviewer, setReviewer] = useState('');
+  const [decision, setDecision] =
+    useState<HumanOverrideDecision>('request_rework');
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [overrideFeedback, setOverrideFeedback] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setOfflineError(null);
+    try {
+      await fetchLocalHealth();
+      const [assetRows, specRows] = await Promise.all([
+        fetchLocalAssets(),
+        fetchLocalSpecs(),
+      ]);
+      setAssets(assetRows);
+      setSpecs(specRows);
+      setSelectedId((prev) =>
+        prev && assetRows.some((a) => a.asset_id === prev)
+          ? prev
+          : assetRows[0]?.asset_id ?? null
+      );
+    } catch {
+      setOfflineError(
+        '未检测到本地 ArtHarness API 服务。请在仓库根目录运行：artharness serve --root . --port 8765'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const selected =
+    assets.find((a) => a.asset_id === selectedId) ?? assets[0] ?? null;
+
+  const handleOverrideSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected?.verdict) return;
+    if (!reviewer.trim() || !reason.trim()) {
+      setOverrideFeedback('请填写审校人与覆盖理由。');
+      return;
+    }
+    setSubmitting(true);
+    setOverrideFeedback(null);
+    try {
+      const updated = await submitHumanOverride(selected.asset_id, {
+        reviewer: reviewer.trim(),
+        decision,
+        reason: reason.trim(),
+      });
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.asset_id === selected.asset_id ? { ...a, verdict: updated } : a
+        )
+      );
+      setReason('');
+      setOverrideFeedback(
+        `已追加人工记录（机器原判仍保留为 ${formatVerdictStatusLabel(updated.overall_status)}）。`
+      );
+    } catch (err) {
+      setOverrideFeedback(
+        `提交失败：${err instanceof Error ? err.message : '未知错误'}`
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-8 border border-[#242329] bg-[#121215] rounded-md text-center text-xs text-[#9E9992]">
+        正在读取本地磁盘资产与 verdict.json ...
+      </div>
+    );
+  }
+
+  if (offlineError) {
+    return (
+      <div className="p-6 border border-[#3B3224] bg-[#15120E] rounded-md space-y-4">
+        <div className="flex items-start gap-3">
+          <HardDrive
+            className="w-5 h-5 text-[#E6B85C] shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-1.5 text-xs">
+            <h2 className="text-sm font-medium text-[#F4F1EA]">
+              本地磁盘台账（P1）尚未连接
+            </h2>
+            <p className="text-[#C6C1B9] leading-relaxed">{offlineError}</p>
+            <p className="text-[11px] font-mono text-[#9E9992] bg-[#0C0C0E] px-3 py-2 rounded-sm border border-[#26252B] inline-block">
+              artharness serve --root . --port 8765
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadAll()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm"
+        >
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>重试连接</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-[#101319] border border-[#242D3B] rounded-md text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-[#C6C1B9]">
+          <span>
+            已连接本地磁盘 · <strong className="text-[#F4F1EA]">{specs.length}</strong> 份 YAML 规范 ·{' '}
+            <strong className="text-[#F4F1EA]">{assets.length}</strong> 件磁盘资产
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadAll()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#EAE6DD] border border-[#2F3A4A] hover:border-[#556A87] rounded-sm"
+        >
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>刷新磁盘数据</span>
+        </button>
+      </div>
+
+      {assets.length === 0 ? (
+        <div className="p-10 border border-dashed border-[#26252B] rounded-md text-center space-y-2 text-xs text-[#8E8A84]">
+          <p className="text-[#F4F1EA] font-medium">
+            assets/ 目录下尚未发现任何已入库资产
+          </p>
+          <p className="font-mono text-[11px]">
+            artharness ingest &lt;file.png&gt; --type ui_icon --harness ink-tactics@0.3.0 --license-status owned
+          </p>
+          <p className="font-mono text-[11px]">
+            artharness check assets/ui_icon/&lt;asset_id&gt; --spec harness/styles/ink-tactics.yaml --offline
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-5 border-t border-[#222126] divide-y divide-[#1E1D22]">
+            {assets.map((item) => {
+              const status = item.verdict?.overall_status ?? 'untested';
+              const active = selected?.asset_id === item.asset_id;
+              const statusColor =
+                status === 'pass'
+                  ? 'text-[#7EC89B]'
+                  : status === 'warn'
+                  ? 'text-[#E6B85C]'
+                  : status === 'fail'
+                  ? 'text-[#E57373]'
+                  : 'text-[#93B4D8]';
+              return (
+                <button
+                  key={item.asset_id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(item.asset_id);
+                    setOverrideFeedback(null);
+                  }}
+                  className={`w-full text-left p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                    active ? 'bg-[#16151B]' : 'hover:bg-[#121215]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[#F4F1EA] font-mono truncate">
+                      {item.asset_id}
+                    </div>
+                    <div className="text-[11px] text-[#8E8A84] mt-0.5 truncate">
+                      {item.asset_type} · {item.harness_ref}
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-medium shrink-0 ${statusColor}`}
+                  >
+                    {status === 'pass' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    {status === 'warn' && <AlertTriangle className="w-3.5 h-3.5" />}
+                    {status === 'fail' && <XCircle className="w-3.5 h-3.5" />}
+                    {status === 'untested' && <Clock className="w-3.5 h-3.5" />}
+                    <span>{formatVerdictStatusLabel(status)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <aside className="lg:col-span-7 bg-[#121215] border border-[#242329] rounded-md p-6 space-y-5">
+            {selected && (
+              <>
+                <div className="pb-4 border-b border-[#222126] space-y-1">
+                  <div className="text-[11px] font-mono text-[#8E8A84]">
+                    {selected.dir} · {selected.harness_ref}
+                  </div>
+                  <h2 className="font-editorial text-xl font-semibold text-[#F4F1EA] font-mono">
+                    {selected.asset_id}
+                  </h2>
+                </div>
+
+                {/* Provenance Summary */}
+                {selected.provenance && (
+                  <div className="p-3.5 bg-[#0D0D10] border border-[#222126] rounded-sm text-xs space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-medium text-[#F4F1EA]">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#7EC89B]" />
+                      <span>溯源与授权（provenance.json）</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-[#9E9992]">
+                      <div>工具：{selected.provenance.generator.tool}</div>
+                      <div>授权状态：{selected.provenance.license.status}</div>
+                      <div>
+                        C2PA 凭证：
+                        {selected.provenance.content_credentials.c2pa_present
+                          ? '检测到'
+                          : '未检测到'}
+                      </div>
+                      <div className="font-mono truncate">
+                        SHA256：{selected.provenance.file_sha256.slice(0, 12)}…
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Immutable Rule Results */}
+                {selected.verdict ? (
+                  <>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#F4F1EA]">
+                          规则执行报告（只读不可篡改）
+                        </span>
+                        <span className="font-mono text-[#9E9992]">
+                          机器原判：{selected.verdict.overall_status.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[#1E1D22] border border-[#222126] rounded-sm">
+                        {selected.verdict.rule_results.map((rr) => {
+                          const cls =
+                            rr.status === 'pass'
+                              ? 'text-[#7EC89B]'
+                              : rr.status === 'warn'
+                              ? 'text-[#E6B85C]'
+                              : rr.status === 'fail'
+                              ? 'text-[#E57373]'
+                              : 'text-[#93B4D8]';
+                          return (
+                            <div
+                              key={rr.rule_id}
+                              className="p-2.5 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-mono text-[#EAE6DD]">
+                                  {rr.rule_id}
+                                </span>
+                                <span className="text-[11px] text-[#7C7872] ml-2">
+                                  {rr.extractor} · {rr.metric}
+                                </span>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className={`font-medium ${cls}`}>
+                                  {formatVerdictStatusLabel(rr.status)}
+                                </span>
+                                <div className="text-[10px] font-mono text-[#7C7872]">
+                                  实测 {JSON.stringify(rr.actual_value)} / 期望{' '}
+                                  {JSON.stringify(rr.expected)}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {selected.verdict.rework_ticket && (
+                      <div className="p-3.5 bg-[#161312] border border-[#422E2B] rounded-sm space-y-2 text-xs">
+                        <div className="font-medium text-[#E5989B]">
+                          自动返修单（rework_ticket）
+                        </div>
+                        <ul className="list-disc list-inside space-y-1 text-[11px] text-[#D8D4CC]">
+                          {selected.verdict.rework_ticket.suggestions.map(
+                            (s, i) => (
+                              <li key={i}>{s}</li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Append-only Human Overrides */}
+                    <div className="pt-4 border-t border-[#222126] space-y-3">
+                      <div className="text-xs font-medium text-[#EAE6DD]">
+                        人工覆盖记录（只追加，不改机器原判 ·{' '}
+                        {selected.verdict.human_overrides.length}）
+                      </div>
+                      {selected.verdict.human_overrides.length > 0 && (
+                        <ul className="space-y-2">
+                          {selected.verdict.human_overrides.map((ov, i) => (
+                            <li
+                              key={`${ov.timestamp}-${i}`}
+                              className="p-2.5 bg-[#0D0D10] border border-[#222126] rounded-sm text-xs space-y-0.5"
+                            >
+                              <div className="flex justify-between text-[11px] text-[#9E9992]">
+                                <span className="text-[#EAE6DD] font-medium">
+                                  {ov.reviewer} ·{' '}
+                                  {formatOverrideDecisionLabel(ov.decision)}
+                                </span>
+                                <span className="font-mono">{ov.timestamp}</span>
+                              </div>
+                              <p className="text-[#C6C1B9]">{ov.reason}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      <form onSubmit={handleOverrideSubmit} className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            placeholder="审校人姓名"
+                            value={reviewer}
+                            onChange={(e) => setReviewer(e.target.value)}
+                            className="h-8 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+                          />
+                          <select
+                            value={decision}
+                            onChange={(e) =>
+                              setDecision(e.target.value as HumanOverrideDecision)
+                            }
+                            className="h-8 px-2 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+                          >
+                            <option value="request_rework">打回返修</option>
+                            <option value="confirm_reject">确认驳回</option>
+                            <option value="approve_exception">
+                              特批放行（保留原判）
+                            </option>
+                          </select>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="输入覆盖或特批理由..."
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            className="flex-1 h-8 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+                          />
+                          <button
+                            type="submit"
+                            disabled={submitting}
+                            className="px-3.5 h-8 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm disabled:opacity-50 whitespace-nowrap"
+                          >
+                            记录人工覆盖（不改机器原判）
+                          </button>
+                        </div>
+                        {overrideFeedback && (
+                          <p className="text-[11px] text-[#9E9992]">
+                            {overrideFeedback}
+                          </p>
+                        )}
+                      </form>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-[#93B4D8]">
+                    该资产尚未生成 verdict.json，请先运行 artharness check。
+                  </p>
+                )}
+              </>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

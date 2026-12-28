@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# ArtHarness Python / P1 runtime caches
+.artharness/
+__pycache__/
+*.py[cod]
+*.egg-info/
+python/*.egg-info/
+.pytest_cache/
+.venv/

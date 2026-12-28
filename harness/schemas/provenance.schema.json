@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artharness.local/schemas/provenance.schema.json",
+  "title": "ArtHarness Provenance Record",
+  "description": "Tracks asset origin, generation tool/parameters, reference hashes, license status, and C2PA content credentials.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "asset_id",
+    "asset_type",
+    "harness_ref",
+    "source_stage",
+    "generator",
+    "generated_at",
+    "file_sha256",
+    "license",
+    "content_credentials"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "asset_id": { "type": "string", "minLength": 1 },
+    "asset_type": { "type": "string", "minLength": 1 },
+    "harness_ref": { "type": "string", "pattern": "^.+@.+$" },
+    "parent_asset_id": { "type": ["string", "null"] },
+    "source_stage": { "type": "string", "minLength": 1 },
+    "generator": {
+      "type": "object",
+      "required": ["tool"],
+      "properties": {
+        "tool": { "type": "string", "minLength": 1 },
+        "model": { "type": "string" },
+        "model_version": { "type": "string" },
+        "prompt": { "type": "string" },
+        "negative_prompt": { "type": "string" },
+        "seed": { "type": ["integer", "string", "null"] },
+        "loras": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "weight"],
+            "properties": {
+              "name": { "type": "string" },
+              "weight": { "type": "number" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "reference_hashes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ref_id", "sha256"],
+            "properties": {
+              "ref_id": { "type": "string" },
+              "sha256": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "generated_at": { "type": "string", "minLength": 1 },
+    "file_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+    "license": {
+      "type": "object",
+      "required": ["status", "basis", "attribution_required"],
+      "properties": {
+        "status": { "type": "string", "minLength": 1 },
+        "basis": { "type": "string" },
+        "attribution_required": { "type": "boolean" },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "content_credentials": {
+      "type": "object",
+      "required": ["c2pa_present", "implicit_label_status"],
+      "properties": {
+        "c2pa_present": { "type": "boolean" },
+        "implicit_label_status": { "type": "string", "minLength": 1 },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
