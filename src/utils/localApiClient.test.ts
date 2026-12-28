@@ -68,3 +68,66 @@ test('submitHumanOverride sends POST payload and returns updated verdict', async
     globalThis.fetch = origFetch;
   }
 });
+
+test('compileLocalPrompt and fetchLocalReport match P2 API contracts', async () => {
+  const { compileLocalPrompt, fetchLocalReport } = await import('./localApiClient');
+  const origFetch = globalThis.fetch;
+
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    if (String(url) === '/api/report') {
+      return new Response(
+        JSON.stringify({
+          total_assets: 2,
+          with_provenance: 2,
+          with_verdict: 2,
+          provenance_coverage_pct: 100,
+          status_counts: { pass: 1, fail: 1 },
+          first_pass_stats: {
+            total_first_pass: 2,
+            passed_first_pass: 1,
+            passed_or_warn_first_pass: 1,
+            first_pass_rate_pct: 50,
+            first_pass_or_warn_rate_pct: 50,
+          },
+          by_tool: {},
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        compiled: {
+          tool: 'midjourney',
+          harness_ref: 'ink-tactics@0.3.0',
+          asset_type: 'ui_icon',
+          subject: 'jade seal',
+          positive_prompt: 'jade seal --ar 1:1',
+          negative_prompt: 'neon',
+          system_instruction: '',
+          parameters: { aspect_ratio: '1:1' },
+          anchor_references: [],
+          manual_instructions: 'copy to Midjourney',
+          rework_adjustments: [],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const report = await fetchLocalReport();
+    assert.equal(report.first_pass_stats.first_pass_rate_pct, 50);
+
+    const compiled = await compileLocalPrompt({
+      spec_path: 'harness/styles/ink-tactics.yaml',
+      tool: 'midjourney',
+      asset_type: 'ui_icon',
+      subject: 'jade seal',
+    });
+    assert.equal(compiled.tool, 'midjourney');
+    assert.ok(compiled.positive_prompt.includes('--ar 1:1'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

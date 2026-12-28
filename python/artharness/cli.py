@@ -10,7 +10,14 @@ import click
 import uvicorn
 import yaml
 
+from .adapters import (
+    SUPPORTED_TOOLS,
+    MidjourneyManualAdapter,
+    compile_prompt,
+    format_compiled_prompt_text,
+)
 from .engine import append_human_override, evaluate_asset, load_spec, sha256_file, utc_now_iso
+from .loop import run_generation_loop
 from .report import collect_project_summary, evaluate_gold_set, format_report
 from .schemas import validate_catalog, validate_provenance
 from .server import create_app
@@ -260,6 +267,169 @@ def cmd_serve(root: Path, host: str, port: int) -> None:
     """Start the local read/override FastAPI server for the React Web UI."""
     app = create_app(root)
     uvicorn.run(app, host=host, port=port)
+
+
+@main.command("compile-prompt")
+@click.argument("spec_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--tool", required=True, type=click.Choice(list(SUPPORTED_TOOLS)), help="Target generation tool.")
+@click.option("--type", "asset_type", required=True, help="Asset type (e.g. ui_icon, character, prop).")
+@click.option("--subject", required=True, help="Subject description to compile.")
+@click.option("--seed", default=None, type=int, help="Optional deterministic seed.")
+@click.option("--from-verdict", "verdict_path", type=click.Path(exists=True, path_type=Path), default=None, help="Inject rework adjustments from a prior verdict.json.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
+@click.option("--output", "output_path", type=click.Path(path_type=Path), default=None, help="Optional file path to write compiled output.")
+def cmd_compile_prompt(
+    spec_path: Path,
+    tool: str,
+    asset_type: str,
+    subject: str,
+    seed: int | None,
+    verdict_path: Path | None,
+    fmt: str,
+    output_path: Path | None,
+) -> None:
+    """Compile a YAML Harness Spec into tool-specific prompts/workflows."""
+    spec = load_spec(spec_path)
+    rework_adjustments: list[str] = []
+    if verdict_path is not None:
+        vrd = json.loads(verdict_path.read_text(encoding="utf-8"))
+        ticket = vrd.get("rework_ticket") or {}
+        rework_adjustments = list(
+            ticket.get("prompt_adjustments") or ticket.get("suggestions") or []
+        )
+
+    compiled = compile_prompt(
+        spec,
+        tool=tool,
+        asset_type=asset_type,
+        subject=subject,
+        seed=seed,
+        rework_adjustments=rework_adjustments or None,
+        spec_dir=spec_path.parent,
+    )
+    rendered = (
+        json.dumps(compiled.to_dict(), ensure_ascii=False, indent=2)
+        if fmt == "json"
+        else format_compiled_prompt_text(compiled)
+    )
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(rendered + "\n", encoding="utf-8")
+        click.echo(f"Compiled {tool} prompt -> {output_path}")
+    else:
+        click.echo(rendered)
+
+
+@main.command("generate")
+@click.argument("spec_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--tool", required=True, type=click.Choice(["comfyui", "gemini"]), help="Generation adapter.")
+@click.option("--type", "asset_type", required=True, help="Asset type.")
+@click.option("--asset-id", required=True, help="Asset ID prefix.")
+@click.option("--subject", required=True, help="Subject description.")
+@click.option("--seed", default=None, type=int, help="Base seed.")
+@click.option("--max-attempts", default=1, type=int, help="Max attempts for rework loop.")
+@click.option("--batch-id", default=None, help="Explicit batch identifier.")
+@click.option("--comfyui-url", default="http://127.0.0.1:8188", help="Local ComfyUI API base URL.")
+@click.option("--offline/--online", default=True, help="Run checks offline (default) or online.")
+@click.option("--root", type=click.Path(path_type=Path), default=Path("."), help="Project root.")
+def cmd_generate(
+    spec_path: Path,
+    tool: str,
+    asset_type: str,
+    asset_id: str,
+    subject: str,
+    seed: int | None,
+    max_attempts: int,
+    batch_id: str | None,
+    comfyui_url: str,
+    offline: bool,
+    root: Path,
+) -> None:
+    """Run generate -> check -> rework_ticket -> regenerate loop."""
+    summary = run_generation_loop(
+        spec_path,
+        tool=tool,
+        asset_type=asset_type,
+        asset_id_prefix=asset_id,
+        subject=subject,
+        max_attempts=max_attempts,
+        seed=seed,
+        offline=offline,
+        root=root,
+        batch_id=batch_id,
+        comfyui_url=comfyui_url,
+    )
+    click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+    if summary["final_status"] == "fail":
+        sys.exit(2)
+
+
+@main.command("ingest-midjourney")
+@click.argument("file_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--spec", "spec_path", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--type", "asset_type", required=True)
+@click.option("--asset-id", required=True)
+@click.option("--prompt", required=True, help="Prompt used in Midjourney.")
+@click.option("--negative-prompt", default="", help="Negative prompt / --no terms.")
+@click.option("--seed", default="", help="Midjourney seed if available.")
+@click.option("--sref", default="", help="Midjourney --sref value if used.")
+@click.option("--license-status", default="commercial_allowed_check_terms")
+@click.option("--batch-id", default=None)
+@click.option("--check/--no-check", "run_check", default=True, help="Immediately run artharness check.")
+@click.option("--offline/--online", default=True)
+@click.option("--root", type=click.Path(path_type=Path), default=Path("."))
+def cmd_ingest_midjourney(
+    file_path: Path,
+    spec_path: Path,
+    asset_type: str,
+    asset_id: str,
+    prompt: str,
+    negative_prompt: str,
+    seed: str,
+    sref: str,
+    license_status: str,
+    batch_id: str | None,
+    run_check: bool,
+    offline: bool,
+    root: Path,
+) -> None:
+    """Manually ingest a Midjourney export with full provenance and optional check."""
+    spec = load_spec(spec_path)
+    adapter = MidjourneyManualAdapter()
+    res = adapter.ingest_manual(
+        file_path,
+        spec=spec,
+        asset_type=asset_type,
+        asset_id=asset_id,
+        prompt=prompt,
+        negative_prompt=negative_prompt,
+        seed=seed or None,
+        sref=sref,
+        license_status=license_status,
+        root=root,
+        batch_id=batch_id,
+        spec_dir=spec_path.parent,
+    )
+    click.echo(f"Ingested Midjourney asset {res.asset_id} -> {res.output_path}")
+    click.echo(f"Provenance written to {res.provenance_path}")
+
+    if run_check:
+        verdict = evaluate_asset(
+            res.output_path,
+            spec,
+            asset_type=asset_type,
+            asset_id=asset_id,
+            asset_dir=res.asset_dir,
+            spec_dir=spec_path.parent,
+            offline=offline,
+            artifacts_dir=res.asset_dir / "renders",
+            cache_dir=root.resolve() / ".artharness" / "cache",
+        )
+        vrd_path = res.asset_dir / "verdict.json"
+        vrd_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        click.echo(f"{verdict['overall_status'].upper()} | {verdict['asset_id']} -> {vrd_path}")
+        if verdict["overall_status"] == "fail":
+            sys.exit(2)
 
 
 if __name__ == "__main__":

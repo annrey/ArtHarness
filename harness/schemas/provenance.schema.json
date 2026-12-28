@@ -56,6 +56,14 @@
             },
             "additionalProperties": false
           }
+        },
+        "batch_id": { "type": ["string", "null"] },
+        "attempt_index": { "type": ["integer", "null"], "minimum": 1 },
+        "sref": { "type": ["string", "null"] },
+        "workflow_path": { "type": ["string", "null"] },
+        "rework_adjustments": {
+          "type": "array",
+          "items": { "type": "string" }
         }
       },
       "additionalProperties": true

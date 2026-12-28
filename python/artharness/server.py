@@ -9,7 +9,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from .engine import append_human_override
+from .adapters import compile_prompt
+from .engine import append_human_override, load_spec
+from .report import collect_project_summary
 from .schemas import validate_harness_spec
 
 
@@ -17,6 +19,15 @@ class OverrideRequest(BaseModel):
     reviewer: str
     decision: str
     reason: str
+
+
+class CompilePromptRequest(BaseModel):
+    spec_path: str
+    tool: str
+    asset_type: str
+    subject: str
+    seed: int | None = None
+    rework_adjustments: list[str] | None = None
 
 
 def _find_verdict_path(assets_dir: Path, asset_id: str) -> Path | None:
@@ -129,6 +140,32 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
             data = yaml.safe_load((cat_dir / "references.yaml").read_text(encoding="utf-8"))
             references = data.get("items", []) if isinstance(data, dict) else []
         return {"tools": tools, "references": references}
+
+    @app.get("/api/report")
+    def get_report() -> dict[str, Any]:
+        return collect_project_summary(root / "assets")
+
+    @app.post("/api/compile-prompt")
+    def post_compile_prompt(payload: CompilePromptRequest) -> dict[str, Any]:
+        spec_path = (root / payload.spec_path).resolve()
+        if root not in spec_path.parents and spec_path != root:
+            raise HTTPException(status_code=400, detail="spec_path must reside inside project root")
+        if not spec_path.exists():
+            raise HTTPException(status_code=404, detail=f"Spec not found: {payload.spec_path}")
+        try:
+            spec = load_spec(spec_path)
+            compiled = compile_prompt(
+                spec,
+                tool=payload.tool,
+                asset_type=payload.asset_type,
+                subject=payload.subject,
+                seed=payload.seed,
+                rework_adjustments=payload.rework_adjustments,
+                spec_dir=spec_path.parent,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "compiled": compiled.to_dict()}
 
     @app.post("/api/assets/{asset_id}/override")
     def post_override(asset_id: str, payload: OverrideRequest) -> dict[str, Any]:

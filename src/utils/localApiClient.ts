@@ -188,3 +188,78 @@ export async function submitHumanOverride(
   const data = (await res.json()) as { verdict: DiskVerdict };
   return data.verdict;
 }
+
+export type GenerationTool = 'comfyui' | 'gemini' | 'midjourney';
+
+export interface CompiledPromptResponse {
+  tool: GenerationTool;
+  harness_ref: string;
+  asset_type: string;
+  subject: string;
+  positive_prompt: string;
+  negative_prompt: string;
+  system_instruction: string;
+  parameters: Record<string, unknown>;
+  workflow?: Record<string, unknown> | null;
+  anchor_references: { ref_id: string; path: string; sha256: string }[];
+  manual_instructions: string;
+  rework_adjustments: string[];
+}
+
+export interface ProjectReportSummary {
+  total_assets: number;
+  with_provenance: number;
+  with_verdict: number;
+  provenance_coverage_pct: number;
+  status_counts: Record<string, number>;
+  first_pass_stats: {
+    total_first_pass: number;
+    passed_first_pass: number;
+    passed_or_warn_first_pass: number;
+    first_pass_rate_pct: number;
+    first_pass_or_warn_rate_pct: number;
+  };
+  by_tool: Record<
+    string,
+    {
+      total: number;
+      first_pass_total: number;
+      first_pass_passed: number;
+      first_pass_rate_pct: number;
+    }
+  >;
+}
+
+export async function fetchLocalReport(
+  baseUrl = ''
+): Promise<ProjectReportSummary> {
+  const res = await fetch(`${baseUrl}/api/report`);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as ProjectReportSummary;
+}
+
+export async function compileLocalPrompt(
+  payload: {
+    spec_path: string;
+    tool: GenerationTool;
+    asset_type: string;
+    subject: string;
+    seed?: number;
+    rework_adjustments?: string[];
+  },
+  baseUrl = ''
+): Promise<CompiledPromptResponse> {
+  const res = await fetch(`${baseUrl}/api/compile-prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { compiled: CompiledPromptResponse };
+  return data.compiled;
+}

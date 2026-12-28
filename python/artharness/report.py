@@ -31,17 +31,36 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
     with_verdict = 0
     rows: list[dict[str, Any]] = []
 
+    first_pass_total = 0
+    first_pass_passed = 0
+    first_pass_passed_or_warn = 0
+
+    by_tool_raw: dict[str, dict[str, int]] = {}
+    by_batch_raw: dict[str, list[dict[str, Any]]] = {}
+
     for adir in asset_dirs:
         prov_path = adir / "provenance.json"
         vrd_path = adir / "verdict.json"
         prov = json.loads(prov_path.read_text(encoding="utf-8")) if prov_path.exists() else None
         vrd = json.loads(vrd_path.read_text(encoding="utf-8")) if vrd_path.exists() else None
 
+        overall_status = vrd["overall_status"] if vrd else "untested"
+        gen = (prov or {}).get("generator", {}) if isinstance(prov, dict) else {}
+        tool = str(gen.get("tool") or "unknown")
+        batch_id = gen.get("batch_id")
+        attempt_index = gen.get("attempt_index")
+        parent_asset_id = (prov or {}).get("parent_asset_id")
+
+        is_first_pass = (
+            attempt_index == 1
+            or (attempt_index is None and parent_asset_id is None)
+        )
+
         if prov is not None:
             with_provenance += 1
         if vrd is not None:
             with_verdict += 1
-            status_counts[vrd["overall_status"]] += 1
+            status_counts[overall_status] += 1
             for rr in vrd.get("rule_results", []):
                 if rr["status"] in ("fail", "warn"):
                     rule_fail_counts[rr["rule_id"]] += 1
@@ -51,12 +70,37 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         else:
             status_counts["untested"] += 1
 
+        tool_bucket = by_tool_raw.setdefault(
+            tool, {"total": 0, "first_pass_total": 0, "first_pass_passed": 0}
+        )
+        tool_bucket["total"] += 1
+        if is_first_pass:
+            first_pass_total += 1
+            tool_bucket["first_pass_total"] += 1
+            if overall_status == "pass":
+                first_pass_passed += 1
+                first_pass_passed_or_warn += 1
+                tool_bucket["first_pass_passed"] += 1
+            elif overall_status == "warn":
+                first_pass_passed_or_warn += 1
+
+        if batch_id:
+            by_batch_raw.setdefault(str(batch_id), []).append(
+                {
+                    "attempt_index": attempt_index if attempt_index is not None else 1,
+                    "overall_status": overall_status,
+                }
+            )
+
         rows.append(
             {
                 "asset_id": (vrd or prov or {}).get("asset_id", adir.name),
                 "asset_type": (vrd or prov or {}).get("asset_type", "unknown"),
                 "harness_ref": (vrd or prov or {}).get("harness_ref", ""),
-                "overall_status": vrd["overall_status"] if vrd else "untested",
+                "tool": tool,
+                "batch_id": batch_id,
+                "attempt_index": attempt_index,
+                "overall_status": overall_status,
                 "has_provenance": prov is not None,
                 "override_count": len(vrd.get("human_overrides", [])) if vrd else 0,
             }
@@ -68,6 +112,41 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         k: round(sum(v) / len(v), 2) for k, v in sorted(extractor_durations.items()) if v
     }
 
+    first_pass_stats = {
+        "total_first_pass": first_pass_total,
+        "passed_first_pass": first_pass_passed,
+        "passed_or_warn_first_pass": first_pass_passed_or_warn,
+        "first_pass_rate_pct": round((first_pass_passed / first_pass_total) * 100.0, 1)
+        if first_pass_total > 0
+        else 0.0,
+        "first_pass_or_warn_rate_pct": round(
+            (first_pass_passed_or_warn / first_pass_total) * 100.0, 1
+        )
+        if first_pass_total > 0
+        else 0.0,
+    }
+
+    by_tool = {
+        t: {
+            **stats,
+            "first_pass_rate_pct": round(
+                (stats["first_pass_passed"] / stats["first_pass_total"]) * 100.0, 1
+            )
+            if stats["first_pass_total"] > 0
+            else 0.0,
+        }
+        for t, stats in sorted(by_tool_raw.items())
+    }
+
+    by_batch: dict[str, dict[str, Any]] = {}
+    for bid, entries in sorted(by_batch_raw.items()):
+        ordered = sorted(entries, key=lambda e: int(e["attempt_index"]))
+        by_batch[bid] = {
+            "attempts": len(ordered),
+            "first_pass_succeeded": ordered[0]["overall_status"] == "pass",
+            "final_status": ordered[-1]["overall_status"],
+        }
+
     return {
         "total_assets": total,
         "with_provenance": with_provenance,
@@ -76,6 +155,9 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         "status_counts": dict(status_counts),
         "top_issue_rules": rule_fail_counts.most_common(10),
         "mean_extractor_ms": mean_durations,
+        "first_pass_stats": first_pass_stats,
+        "by_tool": by_tool,
+        "by_batch": by_batch,
         "assets": rows,
     }
 
@@ -83,10 +165,13 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
 def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
     if fmt == "json":
         return json.dumps(summary, ensure_ascii=False, indent=2)
+
+    fps = summary["first_pass_stats"]
     if fmt == "html":
         rows_html = "\n".join(
             f"<tr><td>{html.escape(r['asset_id'])}</td>"
             f"<td>{html.escape(r['asset_type'])}</td>"
+            f"<td>{html.escape(r.get('tool', 'unknown'))}</td>"
             f"<td>{html.escape(r['harness_ref'])}</td>"
             f"<td>{html.escape(r['overall_status'])}</td>"
             f"<td>{'yes' if r['has_provenance'] else 'no'}</td>"
@@ -99,9 +184,10 @@ def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
             "<body style='font-family:system-ui;background:#0a0a0b;color:#f4f1ea;padding:24px'>"
             f"<h1>ArtHarness 资产门禁报告</h1>"
             f"<p>总资产：{summary['total_assets']} · 溯源覆盖率：{summary['provenance_coverage_pct']}% · "
+            f"一次通过率：{fps['first_pass_rate_pct']}%（{fps['passed_first_pass']} / {fps['total_first_pass']}） · "
             f"状态分布：{html.escape(json.dumps(summary['status_counts'], ensure_ascii=False))}</p>"
             "<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;border-color:#26252b'>"
-            "<thead><tr><th>Asset ID</th><th>Type</th><th>Harness</th><th>Status</th><th>Provenance</th><th>Overrides</th></tr></thead>"
+            "<thead><tr><th>Asset ID</th><th>Type</th><th>Tool</th><th>Harness</th><th>Status</th><th>Provenance</th><th>Overrides</th></tr></thead>"
             f"<tbody>{rows_html}</tbody></table></body></html>"
         )
 
@@ -110,21 +196,32 @@ def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
         "",
         f"- **总资产数**：{summary['total_assets']}",
         f"- **溯源覆盖率**：{summary['provenance_coverage_pct']}%（{summary['with_provenance']} / {summary['total_assets']}）",
+        f"- **一次通过率（P2）**：{fps['first_pass_rate_pct']}%（{fps['passed_first_pass']} / {fps['total_first_pass']}，含 warn：{fps['first_pass_or_warn_rate_pct']}%）",
         f"- **状态分布**：{json.dumps(summary['status_counts'], ensure_ascii=False)}",
         "",
-        "## 高频告警 / 失败规则",
+        "## 分工具统计",
         "",
     ]
+    if summary["by_tool"]:
+        for tool_name, stats in summary["by_tool"].items():
+            lines.append(
+                f"- `{tool_name}`：共 {stats['total']} 项，首次尝试 {stats['first_pass_total']} 项，"
+                f"一次通过 {stats['first_pass_passed']} 项（{stats['first_pass_rate_pct']}%）"
+            )
+    else:
+        lines.append("- 暂无工具数据")
+
+    lines.extend(["", "## 高频告警 / 失败规则", ""])
     if summary["top_issue_rules"]:
         for rule_id, count in summary["top_issue_rules"]:
             lines.append(f"- `{rule_id}`：{count} 次")
     else:
         lines.append("- 暂无失败或警告规则")
 
-    lines.extend(["", "## 资产明细", "", "| Asset ID | Type | Harness | Status | Provenance | Overrides |", "|---|---|---|---|---|---|"])
+    lines.extend(["", "## 资产明细", "", "| Asset ID | Type | Tool | Harness | Status | Provenance | Overrides |", "|---|---|---|---|---|---|---|"])
     for r in summary["assets"]:
         lines.append(
-            f"| `{r['asset_id']}` | {r['asset_type']} | `{r['harness_ref']}` | "
+            f"| `{r['asset_id']}` | {r['asset_type']} | {r.get('tool', 'unknown')} | `{r['harness_ref']}` | "
             f"**{r['overall_status']}** | {'yes' if r['has_provenance'] else 'no'} | {r['override_count']} |"
         )
     return "\n".join(lines)

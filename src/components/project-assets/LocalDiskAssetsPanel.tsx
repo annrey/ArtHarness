@@ -1,23 +1,31 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   HardDrive,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  compileLocalPrompt,
   fetchLocalAssets,
   fetchLocalHealth,
+  fetchLocalReport,
   fetchLocalSpecs,
   formatOverrideDecisionLabel,
   formatVerdictStatusLabel,
   submitHumanOverride,
+  type CompiledPromptResponse,
   type DiskAssetEntry,
   type DiskSpecSummary,
+  type GenerationTool,
   type HumanOverrideDecision,
+  type ProjectReportSummary,
 } from '../../utils/localApiClient';
 
 export function LocalDiskAssetsPanel() {
@@ -25,6 +33,7 @@ export function LocalDiskAssetsPanel() {
   const [offlineError, setOfflineError] = useState<string | null>(null);
   const [assets, setAssets] = useState<DiskAssetEntry[]>([]);
   const [specs, setSpecs] = useState<DiskSpecSummary[]>([]);
+  const [report, setReport] = useState<ProjectReportSummary | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [reviewer, setReviewer] = useState('');
@@ -34,17 +43,33 @@ export function LocalDiskAssetsPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [overrideFeedback, setOverrideFeedback] = useState<string | null>(null);
 
+  // P2 Prompt Compiler state
+  const [showCompiler, setShowCompiler] = useState(false);
+  const [compileSpecPath, setCompileSpecPath] = useState('');
+  const [compileTool, setCompileTool] = useState<GenerationTool>('midjourney');
+  const [compileType, setCompileType] = useState('ui_icon');
+  const [compileSubject, setCompileSubject] = useState('');
+  const [compiling, setCompiling] = useState(false);
+  const [compiled, setCompiled] = useState<CompiledPromptResponse | null>(null);
+  const [compileError, setCompileError] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setOfflineError(null);
     try {
       await fetchLocalHealth();
-      const [assetRows, specRows] = await Promise.all([
+      const [assetRows, specRows, reportData] = await Promise.all([
         fetchLocalAssets(),
         fetchLocalSpecs(),
+        fetchLocalReport().catch(() => null),
       ]);
       setAssets(assetRows);
       setSpecs(specRows);
+      setReport(reportData);
+      if (specRows.length > 0) {
+        setCompileSpecPath((prev) => prev || specRows[0].path);
+      }
       setSelectedId((prev) =>
         prev && assetRows.some((a) => a.asset_id === prev)
           ? prev
@@ -99,6 +124,41 @@ export function LocalDiskAssetsPanel() {
     }
   };
 
+  const handleCompileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!compileSpecPath || !compileSubject.trim()) {
+      setCompileError('请选择规范文件并填写生成主题（subject）。');
+      return;
+    }
+    setCompiling(true);
+    setCompileError(null);
+    try {
+      const result = await compileLocalPrompt({
+        spec_path: compileSpecPath,
+        tool: compileTool,
+        asset_type: compileType,
+        subject: compileSubject.trim(),
+      });
+      setCompiled(result);
+    } catch (err) {
+      setCompileError(
+        `编译失败：${err instanceof Error ? err.message : '未知错误'}`
+      );
+    } finally {
+      setCompiling(false);
+    }
+  };
+
+  const handleCopyCompiled = () => {
+    if (!compiled) return;
+    const text = compiled.workflow
+      ? JSON.stringify(compiled.workflow, null, 2)
+      : compiled.positive_prompt;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedPrompt(true);
+    window.setTimeout(() => setCopiedPrompt(false), 1600);
+  };
+
   if (loading) {
     return (
       <div className="p-8 border border-[#242329] bg-[#121215] rounded-md text-center text-xs text-[#9E9992]">
@@ -117,7 +177,7 @@ export function LocalDiskAssetsPanel() {
           />
           <div className="space-y-1.5 text-xs">
             <h2 className="text-sm font-medium text-[#F4F1EA]">
-              本地磁盘台账（P1）尚未连接
+              本地磁盘台账（P1 / P2）尚未连接
             </h2>
             <p className="text-[#C6C1B9] leading-relaxed">{offlineError}</p>
             <p className="text-[11px] font-mono text-[#9E9992] bg-[#0C0C0E] px-3 py-2 rounded-sm border border-[#26252B] inline-block">
@@ -140,21 +200,138 @@ export function LocalDiskAssetsPanel() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-[#101319] border border-[#242D3B] rounded-md text-xs">
-        <div className="flex flex-wrap items-center gap-3 text-[#C6C1B9]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#C6C1B9]">
           <span>
             已连接本地磁盘 · <strong className="text-[#F4F1EA]">{specs.length}</strong> 份 YAML 规范 ·{' '}
             <strong className="text-[#F4F1EA]">{assets.length}</strong> 件磁盘资产
           </span>
+          {report && (
+            <span className="font-mono text-[11px] text-[#93B4D8]">
+              溯源 {report.provenance_coverage_pct}% · 一次通过率{' '}
+              {report.first_pass_stats.first_pass_rate_pct}%（
+              {report.first_pass_stats.passed_first_pass}/
+              {report.first_pass_stats.total_first_pass}）
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#EAE6DD] border border-[#2F3A4A] hover:border-[#556A87] rounded-sm"
-        >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>刷新磁盘数据</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCompiler((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showCompiler ? '收起约束编译' : 'P2 约束编译（compile-prompt）'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#EAE6DD] border border-[#2F3A4A] hover:border-[#556A87] rounded-sm"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>刷新磁盘数据</span>
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible P2 Prompt Compiler */}
+      {showCompiler && (
+        <section className="p-5 bg-[#121215] border border-[#34323B] rounded-md space-y-4">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-medium text-[#F4F1EA]">
+              生成前约束编译（compile-prompt）
+            </h2>
+            <p className="text-[11px] text-[#8E8A84]">
+              将 YAML 风格基因、CIE Lab 色板与资产契约翻译为 ComfyUI / Gemini / Midjourney 可直接使用的输入（绝不跳过后续自动校验）。
+            </p>
+          </div>
+          <form onSubmit={handleCompileSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <select
+              value={compileSpecPath}
+              onChange={(e) => setCompileSpecPath(e.target.value)}
+              className="sm:col-span-3 h-9 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+            >
+              {specs.map((s) => (
+                <option key={s.path} value={s.path}>
+                  {s.id}@{s.version}
+                </option>
+              ))}
+            </select>
+            <select
+              value={compileTool}
+              onChange={(e) => setCompileTool(e.target.value as GenerationTool)}
+              className="sm:col-span-2 h-9 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+            >
+              <option value="midjourney">Midjourney</option>
+              <option value="comfyui">ComfyUI</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <select
+              value={compileType}
+              onChange={(e) => setCompileType(e.target.value)}
+              className="sm:col-span-2 h-9 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+            >
+              <option value="ui_icon">ui_icon</option>
+              <option value="character">character</option>
+              <option value="prop">prop</option>
+              <option value="environment">environment</option>
+              <option value="vfx_sprite">vfx_sprite</option>
+            </select>
+            <input
+              type="text"
+              placeholder="输入生成主题（例如：jade seal icon）"
+              value={compileSubject}
+              onChange={(e) => setCompileSubject(e.target.value)}
+              className="sm:col-span-3 h-9 px-3 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
+            />
+            <button
+              type="submit"
+              disabled={compiling}
+              className="sm:col-span-2 h-9 px-3 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm disabled:opacity-50"
+            >
+              {compiling ? '编译中…' : '编译约束'}
+            </button>
+          </form>
+          {compileError && (
+            <p className="text-xs text-[#E57373]">{compileError}</p>
+          )}
+          {compiled && (
+            <div className="p-3.5 bg-[#0D0D10] border border-[#222126] rounded-sm space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[#93B4D8]">
+                  {compiled.tool} · {compiled.harness_ref} · {compiled.asset_type}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyCompiled}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] border border-[#2F2D36] text-[#EAE6DD] rounded-sm hover:border-[#555]"
+                >
+                  {copiedPrompt ? (
+                    <Check className="w-3 h-3 text-[#7EC89B]" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>{compiled.workflow ? '复制 Workflow JSON' : '复制正向提示词'}</span>
+                </button>
+              </div>
+              <pre className="text-[11px] font-mono text-[#EAE6DD] whitespace-pre-wrap break-words bg-[#121215] p-2.5 rounded-sm border border-[#1E1D22]">
+                {compiled.positive_prompt}
+              </pre>
+              {compiled.negative_prompt && (
+                <div className="text-[11px] text-[#9E9992]">
+                  <span className="text-[#E5989B] font-medium">Negative：</span>
+                  {compiled.negative_prompt}
+                </div>
+              )}
+              {compiled.manual_instructions && (
+                <div className="text-[11px] text-[#9E9992] whitespace-pre-wrap pt-2 border-t border-[#1E1D22]">
+                  {compiled.manual_instructions}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {assets.length === 0 ? (
         <div className="p-10 border border-dashed border-[#26252B] rounded-md text-center space-y-2 text-xs text-[#8E8A84]">
@@ -228,7 +405,6 @@ export function LocalDiskAssetsPanel() {
                   </h2>
                 </div>
 
-                {/* Provenance Summary */}
                 {selected.provenance && (
                   <div className="p-3.5 bg-[#0D0D10] border border-[#222126] rounded-sm text-xs space-y-1.5">
                     <div className="flex items-center gap-1.5 font-medium text-[#F4F1EA]">
@@ -251,7 +427,6 @@ export function LocalDiskAssetsPanel() {
                   </div>
                 )}
 
-                {/* Immutable Rule Results */}
                 {selected.verdict ? (
                   <>
                     <div className="space-y-2">
@@ -316,7 +491,6 @@ export function LocalDiskAssetsPanel() {
                       </div>
                     )}
 
-                    {/* Append-only Human Overrides */}
                     <div className="pt-4 border-t border-[#222126] space-y-3">
                       <div className="text-xs font-medium text-[#EAE6DD]">
                         人工覆盖记录（只追加，不改机器原判 ·{' '}
