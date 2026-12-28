@@ -2,15 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_WORKSPACE } from '../data/seedWorkspace';
 import type {
   ColorSwatch,
+  HarnessStatus,
   InspirationReference,
   ProjectAsset,
   ReviewComment,
   StyleHarness,
   WorkspaceState,
 } from '../types/harness';
+import {
+  bumpMinorVersion,
+  formatHarnessRef,
+  normalizeWorkspaceState,
+} from '../utils/harnessEngine';
 
-const STORAGE_KEY = 'style_harness_studio_workspace_v1';
-const CHANNEL_NAME = 'style-harness-studio-sync';
+const STORAGE_KEY = 'art_harness_workspace_v2';
+const LEGACY_STORAGE_KEY = 'style_harness_studio_workspace_v1';
+const CHANNEL_NAME = 'art-harness-workspace-sync-v2';
 
 function nowFormatted(): string {
   const d = new Date();
@@ -20,19 +27,40 @@ function nowFormatted(): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+function isValidWorkspaceShape(parsed: unknown): parsed is WorkspaceState {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const candidate = parsed as WorkspaceState;
+  return (
+    Array.isArray(candidate.harnesses) &&
+    candidate.harnesses.length > 0 &&
+    Array.isArray(candidate.assets)
+  );
+}
+
 function loadInitialWorkspace(): WorkspaceState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_WORKSPACE;
-    const parsed = JSON.parse(raw) as WorkspaceState;
-    if (
-      parsed &&
-      Array.isArray(parsed.harnesses) &&
-      parsed.harnesses.length > 0 &&
-      Array.isArray(parsed.assets)
-    ) {
-      return parsed;
+    const rawV2 = window.localStorage.getItem(STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (isValidWorkspaceShape(parsed)) {
+        return normalizeWorkspaceState(parsed);
+      }
     }
+
+    const rawLegacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy);
+      if (isValidWorkspaceShape(parsedLegacy)) {
+        const migrated = normalizeWorkspaceState(parsedLegacy);
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+        } catch {
+          // ignore storage quota edge cases
+        }
+        return migrated;
+      }
+    }
+
     return INITIAL_WORKSPACE;
   } catch {
     return INITIAL_WORKSPACE;
@@ -62,7 +90,10 @@ export function useWorkspaceStore() {
     channelRef.current = channel;
     channel.onmessage = (event) => {
       if (event.data?.type === 'SYNC_STATE' && event.data.payload) {
-        setWorkspace(event.data.payload as WorkspaceState);
+        const incoming = event.data.payload;
+        if (isValidWorkspaceShape(incoming)) {
+          setWorkspace(normalizeWorkspaceState(incoming));
+        }
       }
     };
     return () => {
@@ -103,13 +134,55 @@ export function useWorkspaceStore() {
     [commit]
   );
 
+  /**
+   * Locked specs are strictly read-only. Updates are silently ignored if
+   * status === 'locked'; users must bump version to draft or unlock explicitly.
+   */
   const updateHarness = useCallback(
     (harnessId: string, updater: (h: StyleHarness) => StyleHarness) => {
       commit((prev) => ({
         ...prev,
+        harnesses: prev.harnesses.map((h) => {
+          if (h.id !== harnessId) return h;
+          if (h.status === 'locked') return h;
+          return { ...updater(h), updatedAt: nowFormatted().slice(0, 10) };
+        }),
+      }));
+    },
+    [commit]
+  );
+
+  const setHarnessStatus = useCallback(
+    (harnessId: string, status: HarnessStatus) => {
+      commit((prev) => ({
+        ...prev,
         harnesses: prev.harnesses.map((h) =>
           h.id === harnessId
-            ? { ...updater(h), updatedAt: nowFormatted().slice(0, 10) }
+            ? { ...h, status, updatedAt: nowFormatted().slice(0, 10) }
+            : h
+        ),
+      }));
+    },
+    [commit]
+  );
+
+  /**
+   * Creates a new editable draft version of a locked (or review) harness.
+   * Existing assets intentionally retain their old harnessRef so version drift
+   * is surfaced until assets are re-verified against the new version.
+   */
+  const bumpHarnessVersionToDraft = useCallback(
+    (harnessId: string) => {
+      commit((prev) => ({
+        ...prev,
+        harnesses: prev.harnesses.map((h) =>
+          h.id === harnessId
+            ? {
+                ...h,
+                version: bumpMinorVersion(h.version),
+                status: 'draft',
+                updatedAt: nowFormatted().slice(0, 10),
+              }
             : h
         ),
       }));
@@ -121,14 +194,20 @@ export function useWorkspaceStore() {
     (harnessId: string) => {
       commit((prev) => {
         const remaining = prev.harnesses.filter((h) => h.id !== harnessId);
-        const fallbackId = remaining[0]?.id ?? '';
+        const fallback = remaining[0];
+        const fallbackId = fallback?.id ?? '';
+        const fallbackRef = fallback
+          ? formatHarnessRef(fallback.id, fallback.version)
+          : '';
         return {
           ...prev,
           harnesses: remaining,
           activeHarnessId:
             prev.activeHarnessId === harnessId ? fallbackId : prev.activeHarnessId,
           assets: prev.assets.map((a) =>
-            a.harnessId === harnessId ? { ...a, harnessId: fallbackId } : a
+            a.harnessId === harnessId
+              ? { ...a, harnessId: fallbackId, harnessRef: fallbackRef }
+              : a
           ),
         };
       });
@@ -225,12 +304,20 @@ export function useWorkspaceStore() {
 
   const replaceWorkspaceData = useCallback(
     (harnesses: StyleHarness[], assets: ProjectAsset[]) => {
-      commit((prev) => ({
-        ...prev,
-        harnesses,
-        assets,
-        activeHarnessId: harnesses[0]?.id ?? '',
-      }));
+      commit((prev) => {
+        const normalized = normalizeWorkspaceState({
+          harnesses,
+          assets,
+          activeHarnessId: harnesses[0]?.id ?? '',
+          lastSyncedAt: prev.lastSyncedAt,
+        });
+        return {
+          ...prev,
+          harnesses: normalized.harnesses,
+          assets: normalized.assets,
+          activeHarnessId: normalized.harnesses[0]?.id ?? '',
+        };
+      });
     },
     [commit]
   );
@@ -246,6 +333,8 @@ export function useWorkspaceStore() {
     setActiveHarnessId,
     createHarness,
     updateHarness,
+    setHarnessStatus,
+    bumpHarnessVersionToDraft,
     deleteHarness,
     addReferenceToHarness,
     updateSwatch,

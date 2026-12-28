@@ -1,4 +1,5 @@
 import type { WorkspaceState } from '../types/harness';
+import { DEFAULT_COMPLIANCE_TOLERANCES } from '../utils/harnessEngine';
 
 export const STUDIO_PRESET_IMAGES = [
   {
@@ -117,6 +118,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['松涛远风', '竹林叶片摩擦', '古钟长尾泛音', '溪涧石砾水声'],
         forbiddenAudioCues: ['现代电子合成底鼓', '干涩近场压缩人声'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-ink-1',
@@ -205,6 +207,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['低频风切共振', '冰碴碎裂步态', '重型液压阀门泄压', '混凝土空腔回响'],
         forbiddenAudioCues: ['轻快节奏打击乐', '尖锐科幻激光音效'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-sci-1',
@@ -293,6 +296,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['木质风车帆布鼓风', '海浪拍岸泡沫', '碎石土路轻快脚步', '原声木吉他拨弦'],
         forbiddenAudioCues: ['重工业金属噪音', '过长室内洞穴混响'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-gou-1',
@@ -381,6 +385,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['雨滴敲击布伞面', '湿润皮鞋踏过石板', '远处有轨电车低鸣', '室内微弱爵士黑胶串音'],
         forbiddenAudioCues: ['高能电子预告片重低音冲击', '宽阔空旷教堂大混响'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-noi-1',
@@ -469,6 +474,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['细沙掠过石面嘶鸣', '石拱门低频风洞共鸣', '空灵人声长尾反射'],
         forbiddenAudioCues: ['高频电子干扰音', '密集近距离对话'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-des-1',
@@ -557,6 +563,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         foleyPalette: ['行车钢缆卷扬棘轮', '荧光灯镇流器嗡鸣', '液压臂锁死撞击', '广播喇叭带通人声'],
         forbiddenAudioCues: ['梦幻合成器铺底', '自然鸟鸣'],
       },
+      tolerances: { ...DEFAULT_COMPLIANCE_TOLERANCES },
       references: [
         {
           id: 'ref-cel-1',
@@ -577,6 +584,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '2D',
       assignee: '周婉宁',
       harnessId: 'sh-ink-mountain',
+      harnessRef: 'sh-ink-mountain@v2.4',
       filePath: '/shanhai/2d/bg/seq04_cliff_matte_v08.psd',
       updatedAt: '2026-12-27 18:10',
       metrics: {
@@ -602,6 +610,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '3D',
       assignee: '韩致远',
       harnessId: 'sh-ink-mountain',
+      harnessRef: 'sh-ink-mountain@v2.4',
       filePath: '/shanhai/3d/props/lantern_pillar_v03.uasset',
       updatedAt: '2026-12-27 17:45',
       metrics: {
@@ -628,6 +637,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: 'SpatialAudio',
       assignee: '许聆',
       harnessId: 'sh-ink-mountain',
+      harnessRef: 'sh-ink-mountain@v2.4',
       filePath: '/shanhai/audio/atmos/seq04_pine_bell.ptx',
       updatedAt: '2026-12-27 16:30',
       metrics: {
@@ -646,6 +656,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '3D',
       assignee: '陈建模',
       harnessId: 'sh-brutalist-scifi',
+      harnessRef: 'sh-brutalist-scifi@v1.8',
       filePath: '/arctic/ue5/env/monolith_walkway_kit.uasset',
       updatedAt: '2026-12-27 15:20',
       metrics: {
@@ -664,6 +675,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '2D',
       assignee: '林希',
       harnessId: 'sh-brutalist-scifi',
+      harnessRef: 'sh-brutalist-scifi@v1.8',
       filePath: '/arctic/ui/airlock_hud_draft02.fig',
       updatedAt: '2026-12-27 14:15',
       metrics: {
@@ -689,6 +701,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: 'SpatialAudio',
       assignee: '周声景',
       harnessId: 'sh-brutalist-scifi',
+      harnessRef: 'sh-brutalist-scifi@v1.8',
       filePath: '/arctic/wwise/amb_corridor_wind.wwu',
       updatedAt: '2026-12-26 21:00',
       metrics: {
@@ -707,6 +720,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '3D',
       assignee: '宋禾',
       harnessId: 'sh-gouache-pastoral',
+      harnessRef: 'sh-gouache-pastoral@v1.3',
       filePath: '/windmill/unity/textures/cliff_gouache_atlas.mat',
       updatedAt: '2026-12-26 19:10',
       metrics: {
@@ -725,6 +739,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: 'SpatialAudio',
       assignee: '江潮',
       harnessId: 'sh-gouache-pastoral',
+      harnessRef: 'sh-gouache-pastoral@v1.3',
       filePath: '/windmill/fmod/amb_windmill_sails.fspro',
       updatedAt: '2026-12-26 16:50',
       metrics: {
@@ -751,6 +766,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: 'FilmGrading',
       assignee: '程默',
       harnessId: 'sh-noir-rain',
+      harnessRef: 'sh-noir-rain@v3.0',
       filePath: '/noir/resolve/sc12_sh05_master_grade.drp',
       updatedAt: '2026-12-27 11:30',
       metrics: {
@@ -767,6 +783,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: 'SpatialAudio',
       assignee: '苏南',
       harnessId: 'sh-noir-rain',
+      harnessRef: 'sh-noir-rain@v3.0',
       filePath: '/noir/atmos/sc12_rain_umbrella_binaural.wav',
       updatedAt: '2026-12-27 10:05',
       metrics: {
@@ -785,6 +802,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '3D',
       assignee: '叶临川',
       harnessId: 'sh-desert-monolith',
+      harnessRef: 'sh-desert-monolith@v1.1',
       filePath: '/sanctuary/3d/arch_monolith_lod0.fbx',
       updatedAt: '2026-12-25 18:00',
       metrics: {
@@ -803,6 +821,7 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
       discipline: '2D',
       assignee: '高桥岚',
       harnessId: 'sh-cel-mecha',
+      harnessRef: 'sh-cel-mecha@v0.9',
       filePath: '/mecha/ova01/bg_hangar07_color_script.clip',
       updatedAt: '2026-12-27 13:20',
       metrics: {
@@ -811,6 +830,31 @@ export const INITIAL_WORKSPACE: WorkspaceState = {
         lineworkStyle: '1.5px 均质硬墨线',
       },
       notes: [],
+    },
+    {
+      id: 'ast-13',
+      assetCode: 'SH01-CHR-005',
+      name: '青衣行者立绘 · 2D 概念初稿（待测）',
+      projectName: '山海行',
+      discipline: '2D',
+      assignee: '周婉宁',
+      harnessId: 'sh-ink-mountain',
+      harnessRef: 'sh-ink-mountain@v2.4',
+      filePath: '/shanhai/2d/char/wanderer_concept_v01.png',
+      updatedAt: '2026-12-28 05:30',
+      metrics: {
+        dominantHex: '#4A6B67',
+        lineworkStyle: '可变笔压枯墨勾勒',
+      },
+      notes: [
+        {
+          id: 'n-5',
+          author: 'ArtHarness',
+          role: 'Fail-Closed',
+          content: '尚未录入画面明度实测值，P1 将切换为 PNG 自动提取；当前按待测处理，不予放行。',
+          timestamp: '2026-12-28 05:30',
+        },
+      ],
     },
   ],
 };

@@ -9,12 +9,10 @@ import {
   LayoutGrid,
   Search,
   SlidersHorizontal,
-  Square,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type {
   DisciplineType,
   InspirationReference,
@@ -26,14 +24,11 @@ import {
   computeHarnessStats,
   evaluateAssetCompliance,
   filterHarnesses,
+  formatComplianceStatusLabel,
   formatDisciplineLabel,
   formatStatusLabel,
   getHarnessSignatureHex,
 } from '../utils/harnessEngine';
-import {
-  playSpatialPreview,
-  stopSpatialPreview,
-} from '../utils/spatialAudioPreview';
 import { ResilientImage } from './ResilientImage';
 
 interface InspirationBoardViewProps {
@@ -62,8 +57,8 @@ const DISCIPLINES: { value: DisciplineType | '全部'; label: string }[] = [
   { value: '全部', label: '全部管线' },
   { value: '2D', label: '2D 视觉' },
   { value: '3D', label: '3D 渲染' },
-  { value: 'SpatialAudio', label: '空间音频' },
-  { value: 'FilmGrading', label: '影视调色' },
+  { value: 'SpatialAudio', label: '空间音频 (已冻结)' },
+  { value: 'FilmGrading', label: '影视调色 (已冻结)' },
 ];
 
 export function InspirationBoardView({
@@ -89,7 +84,6 @@ export function InspirationBoardView({
     null
   );
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
-  const [auditioningId, setAuditioningId] = useState<string | null>(null);
 
   // Side-by-side compare IDs
   const [compareLeftId, setCompareLeftId] = useState(harnesses[0]?.id ?? '');
@@ -104,10 +98,6 @@ export function InspirationBoardView({
   const [refFormError, setRefFormError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    return () => stopSpatialPreview();
-  }, []);
 
   const filtered = useMemo(
     () => filterHarnesses(harnesses, { category, discipline, query }),
@@ -140,14 +130,16 @@ export function InspirationBoardView({
 
   const globalCompliance = useMemo(() => {
     let compliant = 0;
+    let untested = 0;
     let attention = 0;
     for (const asset of assets) {
       const h = harnesses.find((item) => item.id === asset.harnessId);
       const report = evaluateAssetCompliance(asset, h);
       if (report.status === 'compliant') compliant++;
+      else if (report.status === 'untested') untested++;
       else attention++;
     }
-    return { compliant, attention };
+    return { compliant, untested, attention };
   }, [assets, harnesses]);
 
   const handleCopyHex = (hex: string) => {
@@ -156,18 +148,6 @@ export function InspirationBoardView({
     window.setTimeout(() => {
       setCopiedHex((prev) => (prev === hex ? null : prev));
     }, 1500);
-  };
-
-  const handleToggleAudio = (harness: StyleHarness) => {
-    if (auditioningId === harness.id) {
-      stopSpatialPreview();
-      setAuditioningId(null);
-      return;
-    }
-    setAuditioningId(harness.id);
-    playSpatialPreview(harness.rulesAudio, () => {
-      setAuditioningId((prev) => (prev === harness.id ? null : prev));
-    });
   };
 
   const handleBundleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -392,23 +372,9 @@ export function InspirationBoardView({
                   <span>进入约束工坊调校</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleAudio(spotlightHarness)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-[#D8D4CC] border border-[#28272D] hover:border-[#45424C] hover:text-white rounded-md transition-colors whitespace-nowrap"
-                >
-                  {auditioningId === spotlightHarness.id ? (
-                    <>
-                      <Square className="w-3.5 h-3.5 text-[#E57373]" aria-hidden="true" />
-                      <span>停止声景试听</span>
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>试听空间声景</span>
-                    </>
-                  )}
-                </button>
+                <span className="inline-flex items-center px-3 py-2 text-xs text-[#6A6762] border border-[#1F1E24] rounded-md whitespace-nowrap">
+                  空间音频（P0 已冻结）
+                </span>
 
                 <button
                   type="button"
@@ -434,7 +400,11 @@ export function InspirationBoardView({
                     项资产
                     {spotlightStats.violationCount > 0 ? (
                       <span className="text-[#E57373] ml-2">
-                        · {spotlightStats.violationCount} 项偏离待校
+                        · {spotlightStats.violationCount} 项偏离待返修
+                      </span>
+                    ) : spotlightStats.untestedCount > 0 ? (
+                      <span className="text-[#93B4D8] ml-2">
+                        · {spotlightStats.untestedCount} 项待测
                       </span>
                     ) : spotlightStats.warningCount > 0 ? (
                       <span className="text-[#E6B85C] ml-2">
@@ -446,7 +416,8 @@ export function InspirationBoardView({
                   </button>
                   <span className="font-mono text-[11px] text-[#7C7872] tabular-nums">
                     全库 {harnesses.length} 规范 / {assets.length} 资产（
-                    {globalCompliance.compliant} 合规）
+                    {globalCompliance.compliant} 合规 · {globalCompliance.untested}{' '}
+                    待测）
                   </span>
                 </div>
               )}
@@ -802,6 +773,10 @@ export function InspirationBoardView({
                             <span className="text-[#E57373]">
                               {stats.violationCount} 偏离
                             </span>
+                          ) : stats.untestedCount > 0 ? (
+                            <span className="text-[#93B4D8]">
+                              {stats.untestedCount} 待测
+                            </span>
                           ) : stats.warningCount > 0 ? (
                             <span className="text-[#E6B85C]">
                               {stats.warningCount} 待修
@@ -999,20 +974,9 @@ export function InspirationBoardView({
                   </dl>
 
                   <div className="flex items-center gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAudio(harness)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs text-[#E6E2DA] border border-[#2A2930] hover:border-[#4A4752] rounded-md"
-                    >
-                      {auditioningId === harness.id ? (
-                        <Square className="w-3.5 h-3.5 text-[#E57373]" />
-                      ) : (
-                        <Volume2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {auditioningId === harness.id ? '停止试听' : '试听声景'}
-                      </span>
-                    </button>
+                    <span className="inline-flex items-center px-3 py-1.5 text-xs text-[#6A6762] border border-[#1F1E24] rounded-md">
+                      空间音频（P0 已冻结）
+                    </span>
                     <button
                       type="button"
                       onClick={() => onInspectInEditor(harness.id)}
@@ -1166,6 +1130,11 @@ export function InspirationBoardView({
                   </div>
 
                   {/* Add Reference Form */}
+                  {lightboxHarness.status === 'locked' ? (
+                    <div className="p-4 bg-[#17140F] border border-[#5A4726] rounded-md text-xs text-[#EED5A4]">
+                      当前规范已冻结，如需补充参考图请前往「约束工坊」升版为新草稿。
+                    </div>
+                  ) : (
                   <form
                     onSubmit={handleSubmitReference}
                     className="p-4 bg-[#16151A] border border-[#242329] rounded-md space-y-3"
@@ -1237,6 +1206,7 @@ export function InspirationBoardView({
                       <p className="text-xs text-[#E57373]">{refFormError}</p>
                     )}
                   </form>
+                  )}
                 </div>
               </div>
 
@@ -1265,7 +1235,7 @@ export function InspirationBoardView({
                         </span>{' '}
                         · 容差{' '}
                         <span className="font-mono">
-                          ΔE ≤ {lightboxHarness.rules2D.maxColorDriftDeltaE}
+                          ΔE00 ≤ {lightboxHarness.rules2D.maxColorDriftDeltaE}
                         </span>
                       </dd>
                     </div>
@@ -1285,16 +1255,8 @@ export function InspirationBoardView({
                     </div>
                     <div className="space-y-1">
                       <dt className="text-[#8E8A84]">空间音频与声景</dt>
-                      <dd className="text-[#E6E2DA]">
-                        {lightboxHarness.rulesAudio.spatializer} · RT60{' '}
-                        <span className="font-mono">
-                          {lightboxHarness.rulesAudio.rt60Min.toFixed(1)}–
-                          {lightboxHarness.rulesAudio.rt60Max.toFixed(1)}s
-                        </span>{' '}
-                        ·{' '}
-                        <span className="font-mono">
-                          {lightboxHarness.rulesAudio.targetLufs} LUFS
-                        </span>
+                      <dd className="text-[#6A6762]">
+                        P0 阶段已冻结（远期规划），暂不参与自动校验与合规放行
                       </dd>
                     </div>
                   </dl>
@@ -1358,14 +1320,12 @@ export function InspirationBoardView({
                                     ? 'text-[#7EC89B]'
                                     : report.status === 'warning'
                                     ? 'text-[#E6B85C]'
+                                    : report.status === 'untested'
+                                    ? 'text-[#93B4D8]'
                                     : 'text-[#E57373]'
                                 }`}
                               >
-                                {report.status === 'compliant'
-                                  ? '合规'
-                                  : report.status === 'warning'
-                                  ? '待修正'
-                                  : '偏离'}
+                                {formatComplianceStatusLabel(report.status)}
                               </span>
                             </li>
                           );

@@ -31,7 +31,7 @@ export interface Visual2DConstraints {
   luminanceMin: number; // 0 - 100
   luminanceMax: number; // 0 - 100
   grainIntensity: number; // 0 - 100
-  maxColorDriftDeltaE: number; // perceptual tolerance e.g. 18 - 35
+  maxColorDriftDeltaE: number; // perceptual CIEDE2000 tolerance e.g. 12 - 20
   forbiddenMotifs: string[];
 }
 
@@ -52,6 +52,9 @@ export type SpatialEQProfile =
   | '暗沉电影低切'
   | '平衡全频';
 
+/**
+ * Frozen in P0 (future scope). Kept for backward compatibility with v1 bundles.
+ */
 export interface SpatialAudioConstraints {
   spatializer: string;
   rt60Min: number; // seconds, e.g. 0.4
@@ -62,6 +65,14 @@ export interface SpatialAudioConstraints {
   attenuationCurve: '对数自然衰减' | '线性近场聚焦' | '自定义环境遮蔽';
   foleyPalette: string[];
   forbiddenAudioCues: string[];
+}
+
+export interface ComplianceToleranceConfig {
+  colorViolationMultiplier: number; // default 1.35
+  luminanceViolationMargin: number; // default 10
+  roughnessViolationMargin: number; // default 0.12
+  metallicViolationMargin: number; // default 0.15
+  textureExceedSeverity: 'warning' | 'violation'; // default 'warning'
 }
 
 export interface InspirationReference {
@@ -90,19 +101,20 @@ export interface StyleHarness {
   rules2D: Visual2DConstraints;
   rules3D: Render3DConstraints;
   rulesAudio: SpatialAudioConstraints;
+  tolerances: ComplianceToleranceConfig;
   references: InspirationReference[];
 }
 
 export interface AssetMeasuredMetrics {
-  dominantHex: string;
-  luminance?: number; // 0 - 100 (for 2D / FilmGrading)
+  dominantHex?: string; // optional so missing color sampling is fail-closed untested
+  luminance?: number; // 0 - 100 (for 2D)
   lineworkStyle?: string; // for 2D
   roughness?: number; // 0 - 1 (for 3D)
   metallic?: number; // 0 - 1 (for 3D)
   textureResolution?: '512px' | '1K' | '2K' | '4K'; // for 3D
-  rt60Seconds?: number; // for SpatialAudio
-  measuredLufs?: number; // for SpatialAudio
-  attenuationCurve?: string; // for SpatialAudio
+  rt60Seconds?: number; // legacy frozen SpatialAudio
+  measuredLufs?: number; // legacy frozen SpatialAudio
+  attenuationCurve?: string; // legacy frozen SpatialAudio
 }
 
 export interface ReviewComment {
@@ -121,17 +133,28 @@ export interface ProjectAsset {
   discipline: DisciplineType;
   assignee: string;
   harnessId: string;
+  harnessRef: string; // e.g. "sh-ink-mountain@v2.4"
   filePath: string;
   updatedAt: string;
   metrics: AssetMeasuredMetrics;
   notes: ReviewComment[];
 }
 
-export type ComplianceSeverity = 'compliant' | 'warning' | 'violation';
+export type ComplianceSeverity =
+  | 'compliant'
+  | 'warning'
+  | 'violation'
+  | 'untested';
 
 export interface ComplianceIssue {
-  channel: 'palette' | '2D' | '3D' | 'SpatialAudio';
-  severity: 'warning' | 'violation';
+  channel:
+    | 'palette'
+    | '2D'
+    | '3D'
+    | 'SpatialAudio'
+    | 'FilmGrading'
+    | 'binding';
+  severity: 'warning' | 'violation' | 'untested';
   metricLabel: string;
   actualValue: string;
   expectedRange: string;
@@ -142,8 +165,29 @@ export interface ComplianceReport {
   status: ComplianceSeverity;
   closestSwatchName: string;
   closestSwatchHex: string;
-  colorDeltaE: number;
+  colorDeltaE: number | null;
   issues: ComplianceIssue[];
+}
+
+export interface ReworkItem {
+  channel: ComplianceIssue['channel'];
+  severity: ComplianceIssue['severity'];
+  metricLabel: string;
+  actualValue: string;
+  expectedRange: string;
+  actionHint: string;
+}
+
+export interface ReworkChecklist {
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  filePath: string;
+  harnessRef: string;
+  status: ComplianceSeverity;
+  generatedAt: string;
+  items: ReworkItem[];
+  readonlyNotice: string;
 }
 
 export interface WorkspaceState {
