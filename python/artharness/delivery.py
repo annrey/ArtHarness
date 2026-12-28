@@ -14,7 +14,7 @@ from .schemas import validate_delivery_manifest, validate_provenance, validate_v
 
 SUPPORTED_ENGINES = ("godot", "unity", "unreal")
 _INVALID_LICENSE_STATUSES = {"", "unknown", "observation_only"}
-_EMBEDDABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".glb", ".gltf"}
+_EMBEDDABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".glb", ".vrm", ".gltf"}
 
 
 def _repo_root() -> Path:

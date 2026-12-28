@@ -1,0 +1,140 @@
+schema_version: "1.0"
+id: "h5game-london-godot"
+name: "伦敦城建切片（H5GAME · Godot 4.7）"
+version: "0.1.0"
+status: "draft"
+target_engines: ["godot", "threejs"]
+
+style_dna:
+  positive_description: >
+    伦敦泰晤士河畔风格化城建切片材质规范：
+    低饱和暖石人行道、红砖与码头灰蓝墙体、深板岩桥梁道路、草坪绿地与地标暖金点缀，
+    辅以克制的自发光路灯与霓虹指示牌区分交互语义。
+  negative_description: >
+    避免将金属地标误设成纯哑光无金属度，或将非霓虹建筑大面积染成高饱和荧光紫/亮青塑料质感。
+  shape_language:
+    silhouette: "模块化的伦敦街区体块，清晰区分道路、桥体、墙面、地标与行人"
+    detail_density: "低多边形/风格化纯色材质为主，靠色相与粗糙度分层"
+  palette:
+    colorspace: "CIE-Lab"
+    swatches:
+      - name: "伦敦暖石"
+        hex: "#B8B2A3"
+        role: "sidewalk_stone"
+        target_proportion: 0.20
+        tolerance_proportion: 0.15
+      - name: "深板岩路"
+        hex: "#212426"
+        role: "road_asphalt"
+        target_proportion: 0.15
+        tolerance_proportion: 0.12
+      - name: "红砖墙"
+        hex: "#943D2E"
+        role: "brick_wall"
+        target_proportion: 0.12
+        tolerance_proportion: 0.10
+      - name: "码头灰蓝"
+        hex: "#476670"
+        role: "dock_slate"
+        target_proportion: 0.10
+        tolerance_proportion: 0.08
+      - name: "地标暖金"
+        hex: "#C79E3D"
+        role: "landmark_gold"
+        target_proportion: 0.08
+        tolerance_proportion: 0.08
+      - name: "草坪绿"
+        hex: "#6BC77A"
+        role: "ground_lawn"
+        target_proportion: 0.12
+        tolerance_proportion: 0.10
+      - name: "地标象牙白"
+        hex: "#E6E8ED"
+        role: "landmark_stone"
+        target_proportion: 0.10
+        tolerance_proportion: 0.10
+      - name: "暖木棕"
+        hex: "#6B3D1A"
+        role: "landmark_wood"
+        target_proportion: 0.06
+        tolerance_proportion: 0.06
+      - name: "行人肤色"
+        hex: "#F5CCAD"
+        role: "figure_skin"
+        target_proportion: 0.07
+        tolerance_proportion: 0.06
+  references: []
+  directives:
+    must:
+      - "所有 StandardMaterial3D `.tres` 材质须保持合理 roughness/metallic 与 albedo 范围"
+      - "ShaderMaterial 须单独人工审校或补充可机读元数据，不得静默放行"
+    must_not:
+      - "大面积建筑主体出现高饱和荧光塑料高光"
+      - "纯黑/纯白 albedo 裁切"
+    prefer:
+      - "金属地标（如 gold/brass）建议设置 metallic 与适度 roughness 体现质感"
+
+generation_profiles:
+  universal:
+    target_engine: "godot-4.7"
+
+asset_contracts:
+  material:
+    export_format: "tres"
+    naming_pattern: "^[a-z0-9_]+$"
+  prop:
+    triangles_max: 8000
+    texture_max_px: 1024
+    material_slots_max: 4
+    export_format: "glb"
+    axis_up: "Y"
+    unit_scale: "meters"
+  environment:
+    triangles_max: 30000
+    texture_max_px: 2048
+    material_slots_max: 8
+    export_format: "glb"
+    axis_up: "Y"
+    unit_scale: "meters"
+
+rules:
+  - id: "G-GODOT-PALETTE"
+    applies_to: ["material"]
+    extractor: "godot_material_check"
+    metric: "ciede2000_to_palette"
+    op: "<="
+    threshold: 16.0
+    severity: "warn"
+    rationale: "检查 Godot StandardMaterial3D albedo_color 是否偏离伦敦城建核心色板"
+  - id: "G-GODOT-PBR"
+    applies_to: ["material"]
+    extractor: "godot_material_check"
+    metric: "pbr_anomaly_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检查全金属塑料感及纯黑/纯白 albedo 裁切异常"
+  - id: "G-PROV-LIC"
+    applies_to: ["material", "prop", "environment"]
+    extractor: "provenance_check"
+    metric: "has_license_status"
+    op: "=="
+    threshold: true
+    severity: "fail"
+    rationale: "交付引擎的材质与模型须声明来源与授权状态"
+  - id: "G-3D-VALID"
+    applies_to: ["prop", "environment"]
+    extractor: "gltf_validator"
+    metric: "error_count"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保导出 GLB 通过格式校验"
+  - id: "G-3D-TRI"
+    applies_to: ["prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "triangle_count"
+    op: "<="
+    threshold: "$contract.triangles_max"
+    severity: "fail"
+    rationale: "守住 Godot 场景三角面预算"

@@ -99,7 +99,7 @@ class C2paInspectExtractor(BaseExtractor):
             found, imp = _scan_jpeg_segments(ctx.asset_path)
             markers.extend(found)
             implicit_present = implicit_present or imp
-        elif suffix in (".glb", ".gltf"):
+        elif suffix in (".glb", ".vrm", ".gltf"):
             found, imp = _scan_glb_extras(ctx.asset_path)
             markers.extend(found)
             implicit_present = implicit_present or imp

@@ -170,8 +170,10 @@ def _build_rework_ticket(
 
 def _infer_file_modality(asset_path: Path) -> str:
     suffix = asset_path.suffix.lower()
-    if suffix in (".glb", ".gltf"):
+    if suffix in (".glb", ".gltf", ".vrm"):
         return "3d"
+    if suffix == ".tres":
+        return "godot_material"
     if suffix in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".tif", ".tiff"):
         return "2d"
     return "unknown"
@@ -202,14 +204,15 @@ def evaluate_asset(
         r for r in spec.get("rules", []) if asset_type in r.get("applies_to", [])
     ]
 
-    # Modality-aware filtering ONLY when an asset type defines BOTH 2D and 3D rules
+    # Modality-aware filtering ONLY when an asset type defines multiple distinct modalities
     file_modality = _infer_file_modality(asset_path)
     rule_modalities = {
         EXTRACTOR_REGISTRY[r["extractor"]].supported_modality
         for r in applicable_rules
         if r.get("extractor") in EXTRACTOR_REGISTRY
     }
-    if "2d" in rule_modalities and "3d" in rule_modalities and file_modality in ("2d", "3d"):
+    concrete_modalities = rule_modalities - {"any"}
+    if len(concrete_modalities) > 1 and file_modality in concrete_modalities:
         applicable_rules = [
             r
             for r in applicable_rules

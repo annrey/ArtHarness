@@ -1,0 +1,217 @@
+schema_version: "1.0"
+id: "gaoda-starvalley"
+name: "星谷浮光（gaoda）"
+version: "0.1.0"
+status: "draft"
+target_engines: ["threejs", "web"]
+
+style_dna:
+  positive_description: >
+    低疲劳莫兰迪/马卡龙晴昼浮光与柔光星夜双风格绘本美学：
+    奶油晴空蓝、暖阳草甸、琥珀晶簇峡谷、象牙白星港与薰衣草暮光星海，
+    配合柔和绒面/陶瓷感色阶与可可灰轮廓线，避免刺眼纯黑虚空。
+  negative_description: >
+    避免高饱和荧光赛博霓虹、大片死黑宇宙虚空、写实照片级脏污材质与杂乱噪点。
+  shape_language:
+    silhouette: "大块面绘本构图，建筑与机甲主体剪影清晰，云海与地形层次分明"
+    linework: "柔和暖可可灰或浅靛蓝轮廓线，避免生硬死黑粗边"
+    detail_density: "地标/机甲胸肩与光效焦点细腻，背景天空与草甸大面积柔化留白"
+  palette:
+    colorspace: "CIE-Lab"
+    swatches:
+      - name: "晴空奶油蓝"
+        hex: "#B6E0FE"
+        role: "day_sky_base"
+        target_proportion: 0.25
+        tolerance_proportion: 0.20
+      - name: "琥珀暖橙"
+        hex: "#F59E6C"
+        role: "day_accent"
+        target_proportion: 0.15
+        tolerance_proportion: 0.12
+      - name: "晴光草甸青"
+        hex: "#5EC4A8"
+        role: "day_secondary"
+        target_proportion: 0.15
+        tolerance_proportion: 0.12
+      - name: "星灯暖金"
+        hex: "#F7CF79"
+        role: "night_accent"
+        target_proportion: 0.12
+        tolerance_proportion: 0.10
+      - name: "柔光星潮青"
+        hex: "#7DD8E8"
+        role: "night_secondary"
+        target_proportion: 0.08
+        tolerance_proportion: 0.08
+      - name: "暮光靛蓝"
+        hex: "#273058"
+        role: "night_shadow_base"
+        target_proportion: 0.12
+        tolerance_proportion: 0.12
+      - name: "红陶峡谷"
+        hex: "#8F4A3A"
+        role: "canyon_earth"
+        target_proportion: 0.08
+        tolerance_proportion: 0.08
+      - name: "暖白高光"
+        hex: "#FFF8E6"
+        role: "key_light_highlight"
+        target_proportion: 0.05
+        tolerance_proportion: 0.05
+  references: []
+  directives:
+    must:
+      - "晴昼模式保持低疲劳柔和对比，星夜模式避免大面积纯黑死区"
+      - "横幅全景与徽章图主色调须与 artStyle.ts 双风格色板协调"
+    must_not:
+      - "出现刺眼霓虹赛博荧光紫青高饱和杂色"
+      - "出现大片死黑空洞（clipped_black_ratio > 0.12）"
+    prefer:
+      - "优先使用暖金、琥珀与奶油晴空建立治愈绘本层次"
+
+generation_profiles:
+  universal:
+    style_modes: ["meadow_day", "starlight_night"]
+  comfyui:
+    workflow_template: "adapters/comfyui/concept_2d_v1.json"
+    prompt_prefix: "cozy storybook sci-fi illustration, morandi pastel palette, soft cel shading, atmospheric depth"
+    negative_prompt: "harsh pitch black void, neon cyberpunk, photorealistic grit, noisy clutter"
+    cfg: 6.5
+  gemini:
+    system_instruction_template: "遵循《{name}》双风格绘本规范，严格遵守色板与 must_not 列表。"
+    include_anchor_refs: true
+    aspect_ratio_default: "16:9"
+
+asset_contracts:
+  banner:
+    export_format: "jpg"
+    naming_pattern: "^banner_[a-z0-9_]+$"
+  crest:
+    export_format: "jpg"
+    naming_pattern: "^crest_[a-z0-9_]+$"
+  ui_art:
+    export_format: "png"
+    naming_pattern: "^[a-z0-9_]+$"
+  character:
+    triangles_max: 25000
+    texture_max_px: 2048
+    material_slots_max: 12
+    rig_standard: "humanoid_standard"
+    export_format: "vrm"
+    axis_up: "Y"
+    unit_scale: "meters"
+
+rules:
+  - id: "G-2D-PALETTE"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "color_palette_lab"
+    metric: "median_ciede2000_to_palette"
+    op: "<="
+    threshold: 18.0
+    severity: "fail"
+    rationale: "确保 2D 绘本全景、徽章与 UI 图主色系贴合 artStyle.ts 色板"
+  - id: "G-2D-LUM"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "luminance_histogram"
+    metric: "clipped_black_ratio"
+    op: "<="
+    threshold: 0.12
+    severity: "warn"
+    rationale: "星谷双风格强调 zero harsh pitch-black void，控制死黑比例"
+  - id: "G-2D-SIL"
+    applies_to: ["crest", "ui_art", "character"]
+    extractor: "silhouette_check"
+    metric: "foreground_fill_ratio"
+    op: "between"
+    threshold: [0.15, 0.85]
+    severity: "warn"
+    rationale: "保证纹章与 UI 主体构图占比清晰"
+  - id: "G-2D-VLM"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "vlm_rubric"
+    metric: "must_not_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "多模态审校禁用元素与风格一致性（离线标 untested）"
+  - id: "G-3D-VALID"
+    applies_to: ["character"]
+    extractor: "gltf_validator"
+    metric: "error_count"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保导出 VRM/GLB 结构合法"
+  - id: "G-3D-TRI"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "triangle_count"
+    op: "<="
+    threshold: "$contract.triangles_max"
+    severity: "fail"
+    rationale: "守住 Web 3D 角色三角面预算"
+  - id: "G-3D-TEX"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "max_texture_size_px"
+    op: "<="
+    threshold: "$contract.texture_max_px"
+    severity: "fail"
+    rationale: "防止超大贴图进入浏览器包体"
+  - id: "G-3D-MAT"
+    applies_to: ["character"]
+    extractor: "gltf_inspect"
+    metric: "material_slot_count"
+    op: "<="
+    threshold: "$contract.material_slots_max"
+    severity: "warn"
+    rationale: "控制材质槽与 Draw Call"
+  - id: "G-3D-RIG"
+    applies_to: ["character"]
+    extractor: "rig_contract_check"
+    metric: "rig_contract_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "角色须符合 VRM/humanoid_standard 骨骼契约"
+  - id: "G-3D-PBR"
+    applies_to: ["character"]
+    extractor: "pbr_channel_stats"
+    metric: "pbr_anomaly_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检测 PBR 全金属与 albedo 裁切异常"
+  - id: "G-3D-GROUND"
+    applies_to: ["character"]
+    extractor: "transform_check"
+    metric: "min_y_abs_offset_m"
+    op: "<="
+    threshold: 0.05
+    severity: "warn"
+    rationale: "避免角色导入后悬空或陷地"
+  - id: "G-3D-UV"
+    applies_to: ["character"]
+    extractor: "uv_sanity_check"
+    metric: "uv_issue_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检测 UV 缺失、越界与退化"
+  - id: "G-PROV-LIC"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "provenance_check"
+    metric: "has_license_status"
+    op: "=="
+    threshold: true
+    severity: "fail"
+    rationale: "资产入库必须声明授权状态"
+  - id: "G-PROV-C2PA"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "c2pa_inspect"
+    metric: "c2pa_present"
+    op: "=="
+    threshold: true
+    severity: "warn"
+    rationale: "记录 AI 生成内容凭证状态"
