@@ -21,6 +21,13 @@ from .adapters import (
     format_3d_handoff_text,
     format_compiled_prompt_text,
 )
+from .credentials import embed_implicit_label, read_embedded_implicit_label
+from .delivery import (
+    SUPPORTED_ENGINES,
+    build_delivery_bundle,
+    evaluate_engine_import_gate,
+    scaffold_engine_templates,
+)
 from .engine import append_human_override, evaluate_asset, load_spec, sha256_file, utc_now_iso
 from .loop import run_generation_loop
 from .report import collect_project_summary, evaluate_gold_set, format_report
@@ -574,6 +581,160 @@ def cmd_ingest_3d(
         click.echo(f"{verdict['overall_status'].upper()} | {verdict['asset_id']} -> {vrd_path}")
         if verdict["overall_status"] == "fail":
             sys.exit(2)
+
+
+@main.command("verify-import")
+@click.argument("target", type=click.Path(path_type=Path))
+@click.option("--engine", default="godot", type=click.Choice(list(SUPPORTED_ENGINES)), help="Target game engine.")
+@click.option("--spec", "spec_path", type=click.Path(exists=True, path_type=Path), default=None, help="Optional YAML Harness Spec for naming hints.")
+@click.option("--strict/--no-strict", default=True)
+@click.option("--require-implicit-label", is_flag=True, default=False, help="Block import if implicit AI label metadata is absent.")
+@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
+def cmd_verify_import(
+    target: Path,
+    engine: str,
+    spec_path: Path | None,
+    strict: bool,
+    require_implicit_label: bool,
+    fmt: str,
+) -> None:
+    """Verify whether an asset passes the Fail-Closed engine import gate."""
+    spec = load_spec(spec_path) if spec_path is not None else None
+    result = evaluate_engine_import_gate(
+        target,
+        target_engine=engine,
+        spec=spec,
+        strict=strict,
+        require_implicit_label=require_implicit_label,
+    )
+    if fmt == "json":
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        click.echo(
+            f"{result['action'].upper()} | {result['asset_id']} ({engine}) | "
+            f"status={result['overall_status']} | license={result['license_status']} | "
+            f"implicit_label={result['implicit_label_status']}"
+        )
+        for msg in result["errors"]:
+            click.echo(f"  ERROR: {msg}", err=True)
+        for msg in result["warnings"]:
+            click.echo(f"  WARN: {msg}")
+    if not result["allowed"]:
+        sys.exit(2)
+
+
+@main.command("embed-label")
+@click.argument("target", type=click.Path(exists=True, path_type=Path))
+@click.option("--output", "output_path", type=click.Path(path_type=Path), default=None, help="Output file path (defaults to overwriting a labeled copy or target).")
+@click.option("--producer", default="ArtHarness", help="ContentProducer metadata value.")
+@click.option("--update-provenance/--no-update-provenance", default=False, help="Update sibling provenance.json implicit_label_status when writing in place.")
+def cmd_embed_label(
+    target: Path,
+    output_path: Path | None,
+    producer: str,
+    update_provenance: bool,
+) -> None:
+    """Embed implicit AI content credentials (AIGC + C2PA summary) into PNG/JPEG/GLB/glTF."""
+    if target.is_dir():
+        asset_dir = target
+        export_dir = target / "export"
+        candidates = sorted(p for p in export_dir.iterdir() if p.is_file()) if export_dir.exists() else []
+        if not candidates:
+            click.echo(f"No asset file found in {export_dir}", err=True)
+            sys.exit(1)
+        src_file = candidates[0]
+    else:
+        src_file = target
+        if (target.parent / "provenance.json").exists():
+            asset_dir = target.parent
+        elif target.parent.name == "export" and (target.parent.parent / "provenance.json").exists():
+            asset_dir = target.parent.parent
+        else:
+            asset_dir = target.parent
+
+    prov_path = asset_dir / "provenance.json"
+    if not prov_path.exists():
+        click.echo(f"provenance.json not found in {asset_dir}", err=True)
+        sys.exit(1)
+    prov = json.loads(prov_path.read_text(encoding="utf-8"))
+    vrd_path = asset_dir / "verdict.json"
+    vrd = json.loads(vrd_path.read_text(encoding="utf-8")) if vrd_path.exists() else None
+
+    dest = output_path or src_file.with_name(f"{src_file.stem}.labeled{src_file.suffix}")
+    res = embed_implicit_label(
+        src_file,
+        dest,
+        prov,
+        verdict=vrd,
+        producer=producer,
+        write_sidecar=True,
+    )
+    roundtrip = read_embedded_implicit_label(dest)
+    if roundtrip is None:
+        click.echo(f"Round-trip verification failed for {dest}", err=True)
+        sys.exit(1)
+
+    if update_provenance:
+        prov.setdefault("content_credentials", {})
+        prov["content_credentials"]["implicit_label_status"] = "embedded"
+        prov["content_credentials"]["c2pa_present"] = True
+        prov_path.write_text(json.dumps(prov, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    click.echo(f"Embedded implicit label -> {dest}")
+    click.echo(f"Mode: {res['c2pa_signing_mode']}")
+    if res["sidecar_path"]:
+        click.echo(f"Sidecar: {res['sidecar_path']}")
+
+
+@main.command("package-delivery")
+@click.option("--assets-dir", type=click.Path(path_type=Path), default=Path("assets"), help="Source assets root directory.")
+@click.option("--output-dir", type=click.Path(path_type=Path), default=Path("dist/delivery"), help="Output delivery bundle directory.")
+@click.option("--engine", default="godot", type=click.Choice(list(SUPPORTED_ENGINES)), help="Target game engine.")
+@click.option("--spec", "spec_path", type=click.Path(exists=True, path_type=Path), default=None, help="Optional YAML Harness Spec.")
+@click.option("--embed-labels/--no-embed-labels", default=True, help="Embed implicit AI labels into delivered PNG/JPEG/GLB/glTF files.")
+@click.option("--producer", default="ArtHarness")
+@click.option("--fail-on-blocked", is_flag=True, default=False, help="Exit with code 2 if any asset is blocked.")
+def cmd_package_delivery(
+    assets_dir: Path,
+    output_dir: Path,
+    engine: str,
+    spec_path: Path | None,
+    embed_labels: bool,
+    producer: str,
+    fail_on_blocked: bool,
+) -> None:
+    """Package eligible assets with implicit labels, delivery-manifest.json, and compliance checklist."""
+    spec = load_spec(spec_path) if spec_path is not None else None
+    manifest = build_delivery_bundle(
+        assets_dir,
+        output_dir,
+        target_engine=engine,
+        spec=spec,
+        embed_labels=embed_labels,
+        producer=producer,
+        dry_run=False,
+    )
+    s = manifest["summary"]
+    click.echo(
+        f"Packaged delivery bundle ({engine}) -> {output_dir} | "
+        f"deliverable={s['deliverable_count']} blocked={s['blocked_count']} "
+        f"labeled={s['implicit_labeled_count']}"
+    )
+    click.echo(f"Manifest: {output_dir / 'delivery-manifest.json'}")
+    click.echo(f"Checklist: {output_dir / 'delivery-checklist.md'}")
+    if fail_on_blocked and s["blocked_count"] > 0:
+        sys.exit(2)
+
+
+@main.command("scaffold-engine")
+@click.option("--engine", required=True, type=click.Choice(["godot", "unity", "unreal", "all"]), help="Engine template(s) to copy.")
+@click.option("--dest", type=click.Path(path_type=Path), required=True, help="Destination directory.")
+def cmd_scaffold_engine(engine: str, dest: Path) -> None:
+    """Copy Godot / Unity / Unreal ArtHarness import gate templates to dest."""
+    copied = scaffold_engine_templates(engine, dest)
+    click.echo(f"Scaffolded {len(copied)} template file(s) for '{engine}' -> {dest}")
+    for path in copied:
+        click.echo(f"  - {path}")
 
 
 if __name__ == "__main__":

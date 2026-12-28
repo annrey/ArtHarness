@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artharness.local/schemas/delivery-manifest.schema.json",
+  "title": "ArtHarness Delivery Manifest",
+  "description": "Self-check deliverable asset bundle manifest covering engine import gates, immutable verdict links, license audits, and implicit AI content credentials.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "generated_at",
+    "target_engine",
+    "strict_mode",
+    "summary",
+    "deliverable_assets",
+    "blocked_assets",
+    "compliance_checklist"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "manifest_id": { "type": "string", "minLength": 1 },
+    "generated_at": { "type": "string", "minLength": 1 },
+    "target_engine": { "type": "string", "enum": ["godot", "unity", "unreal"] },
+    "strict_mode": { "type": "boolean" },
+    "harness_ref": { "type": ["string", "null"] },
+    "summary": {
+      "type": "object",
+      "required": [
+        "total_scanned",
+        "deliverable_count",
+        "blocked_count",
+        "warn_count",
+        "exception_approved_count",
+        "implicit_labeled_count"
+      ],
+      "properties": {
+        "total_scanned": { "type": "integer", "minimum": 0 },
+        "deliverable_count": { "type": "integer", "minimum": 0 },
+        "blocked_count": { "type": "integer", "minimum": 0 },
+        "warn_count": { "type": "integer", "minimum": 0 },
+        "exception_approved_count": { "type": "integer", "minimum": 0 },
+        "implicit_labeled_count": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "deliverable_assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "asset_type",
+          "harness_ref",
+          "source_file",
+          "delivered_file",
+          "source_sha256",
+          "delivered_sha256",
+          "verdict_id",
+          "overall_status",
+          "gate_action",
+          "license_status",
+          "implicit_label_status",
+          "c2pa_present",
+          "c2pa_signing_mode",
+          "parent_asset_id",
+          "override_count"
+        ],
+        "properties": {
+          "asset_id": { "type": "string", "minLength": 1 },
+          "asset_type": { "type": "string", "minLength": 1 },
+          "harness_ref": { "type": "string", "minLength": 1 },
+          "source_file": { "type": "string", "minLength": 1 },
+          "delivered_file": { "type": "string", "minLength": 1 },
+          "source_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "delivered_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "verdict_id": { "type": "string", "minLength": 1 },
+          "overall_status": { "type": "string", "enum": ["pass", "warn", "fail", "untested"] },
+          "gate_action": { "type": "string", "enum": ["allow", "warn"] },
+          "license_status": { "type": "string", "minLength": 1 },
+          "implicit_label_status": { "type": "string", "minLength": 1 },
+          "c2pa_present": { "type": "boolean" },
+          "c2pa_signing_mode": { "type": "string", "minLength": 1 },
+          "parent_asset_id": { "type": ["string", "null"] },
+          "override_count": { "type": "integer", "minimum": 0 },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "blocked_assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["asset_id", "asset_type", "dir", "reasons"],
+        "properties": {
+          "asset_id": { "type": "string", "minLength": 1 },
+          "asset_type": { "type": "string", "minLength": 1 },
+          "dir": { "type": "string", "minLength": 1 },
+          "reasons": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "compliance_checklist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "requirement", "status", "notes"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "category": { "type": "string", "minLength": 1 },
+          "requirement": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["pass", "warn", "fail", "manual_review"] },
+          "notes": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
