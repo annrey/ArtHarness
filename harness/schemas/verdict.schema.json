@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artharness.local/schemas/verdict.schema.json",
+  "title": "ArtHarness Verdict Report",
+  "description": "Immutable machine-evaluated verdict snapshot with append-only human_overrides.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "verdict_id",
+    "asset_id",
+    "asset_file_sha256",
+    "harness_ref",
+    "evaluated_at",
+    "overall_status",
+    "rule_results",
+    "human_overrides"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "verdict_id": { "type": "string", "minLength": 1 },
+    "asset_id": { "type": "string", "minLength": 1 },
+    "asset_type": { "type": "string" },
+    "asset_file": { "type": "string" },
+    "asset_file_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+    "harness_ref": { "type": "string", "pattern": "^.+@.+$" },
+    "evaluated_at": { "type": "string", "minLength": 1 },
+    "offline": { "type": "boolean" },
+    "overall_status": {
+      "type": "string",
+      "enum": ["pass", "warn", "fail", "untested"]
+    },
+    "rule_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "status",
+          "severity",
+          "extractor",
+          "metric",
+          "actual_value",
+          "expected",
+          "evidence",
+          "duration_ms"
+        ],
+        "properties": {
+          "rule_id": { "type": "string", "minLength": 1 },
+          "status": {
+            "type": "string",
+            "enum": ["pass", "warn", "fail", "untested"]
+          },
+          "severity": { "type": "string", "enum": ["fail", "warn"] },
+          "extractor": { "type": "string", "minLength": 1 },
+          "metric": { "type": "string", "minLength": 1 },
+          "actual_value": {},
+          "expected": {},
+          "evidence": { "type": "object" },
+          "artifacts": { "type": "array", "items": { "type": "string" } },
+          "duration_ms": { "type": "number", "minimum": 0 },
+          "error": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "rework_ticket": {
+      "type": ["object", "null"],
+      "properties": {
+        "failed_rules": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "untested_rules": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "warned_rules": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "prompt_adjustments": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "human_overrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["reviewer", "decision", "reason", "timestamp"],
+        "properties": {
+          "reviewer": { "type": "string", "minLength": 1 },
+          "decision": {
+            "type": "string",
+            "enum": ["approve_exception", "confirm_reject", "request_rework"]
+          },
+          "reason": { "type": "string", "minLength": 1 },
+          "timestamp": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

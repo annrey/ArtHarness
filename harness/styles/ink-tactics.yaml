@@ -1,0 +1,261 @@
+schema_version: "1.0"
+id: "ink-tactics"
+name: "墨韵战棋"
+version: "0.3.0"
+status: "locked"
+target_engines: ["godot", "unity"]
+
+style_dna:
+  positive_description: >
+    低饱和宣纸基底，克制的朱砂与群青点缀，硬朗清晰的东方木刻感轮廓线，
+    平涂为主辅以轻微干笔纸纹，强调战棋俯视角下的剪影可读性。
+  negative_description: >
+    避免高饱和霓虹赛博色调、写实毛孔纹理、照片级镜面高光、杂乱细碎装饰、
+    AI 常见无意义发光粒子和西方厚涂油画笔触。
+  shape_language:
+    silhouette: "大块面几何切割，角色头身比约 1:6，武器与披风轮廓向外延展以利远景辨识"
+    linework: "外轮廓线稳定连贯，内部结构线细于外轮廓，禁止碎线堆砌"
+    detail_density: "胸肩与头部高密度，下摆与大面积甲片留白"
+  palette:
+    colorspace: "CIE-Lab"
+    swatches:
+      - name: "宣纸底"
+        hex: "#E6DFD0"
+        lab: [88.9, 0.3, 8.1]
+        role: "primary_canvas"
+        target_proportion: 0.55
+        tolerance_proportion: 0.12
+      - name: "玄墨结构"
+        hex: "#26282B"
+        lab: [15.9, -0.4, -2.1]
+        role: "structural_surface"
+        target_proportion: 0.30
+        tolerance_proportion: 0.10
+      - name: "朱砂焦点"
+        hex: "#B83B2A"
+        lab: [41.2, 47.9, 31.8]
+        role: "accent_focal"
+        target_proportion: 0.10
+        tolerance_proportion: 0.06
+      - name: "石青阴影"
+        hex: "#3B596A"
+        lab: [36.8, -8.5, -13.1]
+        role: "shadow_tint"
+        target_proportion: 0.05
+        tolerance_proportion: 0.05
+  references: []
+  directives:
+    must:
+      - "角色与道具在 64x64 缩略图下仍能清晰辨认轮廓与主朝向"
+      - "背景与地面保持低对比度，把最高对比留给交互角色与焦点"
+    must_not:
+      - "出现现代塑料感高光、霓虹紫青发光边缘或写实照片纹理"
+      - "人物手部、兵器连接处出现明显结构畸变或无功能悬空零件"
+    prefer:
+      - "优先使用朱砂色标识敌对/高危元素或视觉焦点"
+      - "衣褶采用归纳的折线而非零碎圆润褶皱"
+
+generation_profiles:
+  comfyui:
+    workflow_template: "adapters/comfyui/concept_2d_v1.json"
+    prompt_prefix: "stylized eastern woodblock ink game art, clean outer contour, flat cel shading with subtle paper grain"
+    negative_prompt: "photorealistic, neon glow, cyberpunk, plastic specular, messy micro-details, blurry silhouette"
+    cfg: 6.5
+  gemini:
+    system_instruction_template: "遵循项目《{name}》风格基因，严格遵守 must 与 must_not 列表。"
+    include_anchor_refs: true
+    aspect_ratio_default: "1:1"
+  midjourney:
+    prompt_template: "{subject}, {positive_keywords}, flat ink wash game asset, clean background --no {negative_keywords}"
+    manual_ingest_required: true
+
+asset_contracts:
+  character:
+    triangles_max: 25000
+    texture_max_px: 2048
+    material_slots_max: 4
+    naming_pattern: "^chr_[a-z0-9_]+_v[0-9]+$"
+    rig_standard: "humanoid_standard"
+    export_format: "glb"
+    axis_up: "Y"
+    unit_scale: "meters"
+  prop:
+    triangles_max: 6000
+    texture_max_px: 1024
+    material_slots_max: 2
+    naming_pattern: "^prp_[a-z0-9_]+_v[0-9]+$"
+    export_format: "glb"
+    axis_up: "Y"
+    unit_scale: "meters"
+  environment:
+    triangles_max: 15000
+    texture_max_px: 2048
+    material_slots_max: 4
+    naming_pattern: "^env_[a-z0-9_]+_v[0-9]+$"
+    export_format: "glb"
+    axis_up: "Y"
+    unit_scale: "meters"
+  ui_icon:
+    resolution_px: [256, 256]
+    alpha_required: true
+    naming_pattern: "^ui_[a-z0-9_]+_v[0-9]+$"
+    export_format: "png"
+  vfx_sprite:
+    resolution_px: [512, 512]
+    alpha_required: true
+    naming_pattern: "^vfx_[a-z0-9_]+_v[0-9]+$"
+    export_format: "png"
+
+rules:
+  - id: "G-2D-RES"
+    applies_to: ["ui_icon", "vfx_sprite"]
+    extractor: "image_spec_check"
+    metric: "exact_size_px"
+    op: "=="
+    threshold: "$contract.resolution_px"
+    severity: "fail"
+    rationale: "UI 图标与特效精灵必须按统一规格输出，避免引擎缩放发虚"
+  - id: "G-2D-ALPHA"
+    applies_to: ["ui_icon", "vfx_sprite"]
+    extractor: "image_spec_check"
+    metric: "has_alpha_channel"
+    op: "=="
+    threshold: true
+    severity: "fail"
+    rationale: "图标与特效精灵必须带透明通道"
+  - id: "G-2D-PALETTE"
+    applies_to: ["character", "prop", "environment", "ui_icon"]
+    extractor: "color_palette_lab"
+    metric: "median_ciede2000_to_palette"
+    op: "<="
+    threshold: 14.0
+    severity: "fail"
+    rationale: "防止画面主色系偏离项目 CIE Lab 色板"
+  - id: "G-2D-LUM"
+    applies_to: ["character", "prop", "environment", "ui_icon"]
+    extractor: "luminance_histogram"
+    metric: "clipped_black_ratio"
+    op: "<="
+    threshold: 0.08
+    severity: "warn"
+    rationale: "控制死黑面积，保障游戏场景可读性"
+  - id: "G-2D-SIL"
+    applies_to: ["character", "prop", "ui_icon"]
+    extractor: "silhouette_check"
+    metric: "foreground_fill_ratio"
+    op: "between"
+    threshold: [0.18, 0.78]
+    severity: "warn"
+    rationale: "避免主体过小或塞满画框，保证剪影清晰"
+  - id: "G-2D-ICON"
+    applies_to: ["ui_icon"]
+    extractor: "icon_readability"
+    metric: "fg_bg_contrast_ratio"
+    op: ">="
+    threshold: 2.0
+    severity: "warn"
+    rationale: "保障图标在 16/32/64px 小尺寸下仍具备基础边缘分离度"
+  - id: "G-2D-STYLE"
+    applies_to: ["character", "prop", "environment", "ui_icon"]
+    extractor: "style_embedding"
+    metric: "cosine_similarity_to_anchor_centroid"
+    op: ">="
+    threshold: 0.72
+    severity: "warn"
+    rationale: "借助参考集向量监控整体画风漂移（未配置本地锚点时自动标 untested）"
+  - id: "G-2D-VLM"
+    applies_to: ["character", "prop", "environment", "ui_icon"]
+    extractor: "vlm_rubric"
+    metric: "must_not_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "拦下禁用元素、畸变结构和明显违和画风（离线或未配置密钥时标 untested）"
+  - id: "G-PROV-LIC"
+    applies_to: ["character", "prop", "environment", "ui_icon", "vfx_sprite"]
+    extractor: "provenance_check"
+    metric: "has_license_status"
+    op: "=="
+    threshold: true
+    severity: "fail"
+    rationale: "未声明授权与来源状态的资产不得进入交付目录"
+  - id: "G-PROV-C2PA"
+    applies_to: ["character", "prop", "environment", "ui_icon", "vfx_sprite"]
+    extractor: "c2pa_inspect"
+    metric: "c2pa_present"
+    op: "=="
+    threshold: true
+    severity: "warn"
+    rationale: "记录内容凭证状态（P1 仅读取告警，P4 交付阶段再按法规写入）"
+  - id: "G-3D-VALID"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_validator"
+    metric: "error_count"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保导出 GLB/glTF 通过 glTF 2.0 结构合法性校验"
+  - id: "G-3D-TRI"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "triangle_count"
+    op: "<="
+    threshold: "$contract.triangles_max"
+    severity: "fail"
+    rationale: "守住各资产类型的三角面预算"
+  - id: "G-3D-TEX"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "max_texture_size_px"
+    op: "<="
+    threshold: "$contract.texture_max_px"
+    severity: "fail"
+    rationale: "防止 4K/8K 超大贴图静默进入游戏包体"
+  - id: "G-3D-MAT"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "gltf_inspect"
+    metric: "material_slot_count"
+    op: "<="
+    threshold: "$contract.material_slots_max"
+    severity: "fail"
+    rationale: "控制材质槽与 Draw Call 数量"
+  - id: "G-3D-GROUND"
+    applies_to: ["character", "prop"]
+    extractor: "transform_check"
+    metric: "min_y_abs_offset_m"
+    op: "<="
+    threshold: 0.03
+    severity: "warn"
+    rationale: "避免模型导入引擎后悬空或深陷地面"
+  - id: "G-3D-PBR"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "pbr_channel_stats"
+    metric: "pbr_anomaly_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "拦截全金属塑料高光与纯黑/纯白漫反射异常"
+  - id: "G-3D-RIG"
+    applies_to: ["character"]
+    extractor: "rig_contract_check"
+    metric: "rig_contract_violations"
+    op: "=="
+    threshold: 0
+    severity: "fail"
+    rationale: "确保角色资产具备符合 humanoid_standard 契约的骨骼层级与命名"
+  - id: "G-3D-UV"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "uv_sanity_check"
+    metric: "uv_issue_count"
+    op: "=="
+    threshold: 0
+    severity: "warn"
+    rationale: "检查 UV 缺失、越界、退化三角形与高面积重叠"
+  - id: "G-3D-TURNTABLE"
+    applies_to: ["character", "prop", "environment"]
+    extractor: "blender_turntable"
+    metric: "turntable_median_ciede2000"
+    op: "<="
+    threshold: 14.0
+    severity: "fail"
+    rationale: "多视角转台渲染图主色系须符合项目 CIE Lab 色板（未安装 Blender 且无缓存帧时自动标 untested）"
