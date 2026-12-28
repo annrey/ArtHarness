@@ -97,6 +97,7 @@ class ComfyUiAdapter:
         attempt_index: int = 1,
         spec_dir: Path | None = None,
         license_status: str = "commercial_allowed_check_terms",
+        workflow_override: dict[str, Any] | None = None,
     ) -> AdapterResult:
         compiled = compile_prompt(
             spec,
@@ -107,9 +108,11 @@ class ComfyUiAdapter:
             rework_adjustments=rework_adjustments,
             spec_dir=spec_dir,
         )
-        assert compiled.workflow is not None
+        active_workflow = workflow_override if workflow_override is not None else compiled.workflow
+        assert active_workflow is not None
+        compiled.workflow = active_workflow
 
-        prompt_id = self.http_client.post_prompt(self.base_url, compiled.workflow)
+        prompt_id = self.http_client.post_prompt(self.base_url, active_workflow)
 
         deadline = time.monotonic() + self.timeout_s
         image_meta: dict[str, str] | None = None

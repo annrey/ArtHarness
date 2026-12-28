@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .adapters import PreGateError, compile_3d_handoff, compile_prompt
@@ -45,6 +46,31 @@ class VerifyImportRequest(BaseModel):
     spec_path: str | None = None
     strict: bool = True
     require_implicit_label: bool = False
+
+
+_PREVIEW_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _find_preview_image(asset_dir: Path, assets_root: Path) -> Path | None:
+    if not asset_dir.exists():
+        return None
+    root_resolved = assets_root.resolve()
+    candidates: list[Path] = []
+    export_dir = asset_dir / "export"
+    if export_dir.exists():
+        candidates.extend(
+            p for p in sorted(export_dir.iterdir()) if p.is_file() and p.suffix.lower() in _PREVIEW_SUFFIXES
+        )
+    turntable_dir = asset_dir / "renders" / "turntable"
+    if turntable_dir.exists():
+        candidates.extend(
+            p for p in sorted(turntable_dir.rglob("*.png")) if p.is_file()
+        )
+    for cand in candidates:
+        resolved = cand.resolve()
+        if root_resolved in resolved.parents:
+            return resolved
+    return None
 
 
 def _find_verdict_path(assets_dir: Path, asset_id: str) -> Path | None:
@@ -129,21 +155,49 @@ def create_app(root_dir: Path | None = None) -> FastAPI:
                 entry = discovered.setdefault(vrd_path.parent, {"dir": str(vrd_path.parent.relative_to(root))})
                 entry["verdict"] = json.loads(vrd_path.read_text(encoding="utf-8"))
 
+        assets_root = root / "assets"
         items: list[dict[str, Any]] = []
-        for entry in discovered.values():
+        for entry_dir, entry in discovered.items():
             prov = entry.get("provenance")
             vrd = entry.get("verdict")
+            aid = (vrd or prov or {}).get("asset_id", Path(entry["dir"]).name)
+            preview = _find_preview_image(entry_dir, assets_root)
             items.append(
                 {
-                    "asset_id": (vrd or prov or {}).get("asset_id", Path(entry["dir"]).name),
+                    "asset_id": aid,
                     "asset_type": (vrd or prov or {}).get("asset_type", "unknown"),
                     "harness_ref": (vrd or prov or {}).get("harness_ref", ""),
                     "dir": entry["dir"],
+                    "preview_url": f"/api/assets/{aid}/preview" if preview is not None else None,
                     "provenance": prov,
                     "verdict": vrd,
                 }
             )
         return {"assets": items}
+
+    @app.get("/api/assets/{asset_id}/preview")
+    def get_asset_preview(asset_id: str) -> FileResponse:
+        assets_root = (root / "assets").resolve()
+        if not assets_root.exists():
+            raise HTTPException(status_code=404, detail=f"Preview not found for asset_id={asset_id}")
+        for adir in sorted(p.parent for p in assets_root.rglob("provenance.json")) + sorted(
+            p.parent for p in assets_root.rglob("verdict.json")
+        ):
+            meta_id = adir.name
+            for meta_name in ("verdict.json", "provenance.json"):
+                mp = adir / meta_name
+                if mp.exists():
+                    try:
+                        meta_id = str(json.loads(mp.read_text(encoding="utf-8")).get("asset_id", meta_id))
+                        break
+                    except Exception:
+                        pass
+            if meta_id == asset_id:
+                preview = _find_preview_image(adir, assets_root)
+                if preview is not None:
+                    return FileResponse(preview)
+                raise HTTPException(status_code=404, detail=f"No preview image for asset_id={asset_id}")
+        raise HTTPException(status_code=404, detail=f"Asset not found for asset_id={asset_id}")
 
     @app.get("/api/catalog")
     def get_catalog() -> dict[str, Any]:

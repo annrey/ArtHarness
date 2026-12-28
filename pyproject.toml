@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "artharness"
 version = "0.1.0"
-description = "Local-first, tool-agnostic game art style harness CLI and 2D extractors."
+description = "Local-first, tool-agnostic game art style harness CLI, 2D/3D extractors, universal AI generation brief, and engine delivery gates (P0-P4)."
 requires-python = ">=3.11"
 dependencies = [
   "pyyaml>=6.0",

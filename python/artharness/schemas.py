@@ -51,3 +51,7 @@ def validate_catalog(payload: dict[str, Any]) -> list[str]:
 
 def validate_delivery_manifest(payload: dict[str, Any]) -> list[str]:
     return validate_against_schema("harness/schemas/delivery-manifest.schema.json", payload)
+
+
+def validate_generation_brief(payload: dict[str, Any]) -> list[str]:
+    return validate_against_schema("harness/schemas/generation-brief.schema.json", payload)

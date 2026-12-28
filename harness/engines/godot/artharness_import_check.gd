@@ -79,6 +79,24 @@ static func validate_asset_metadata(source_file: String) -> Dictionary:
 		else:
 			errors.append("verdict_not_approved:" + overall)
 
+	if prov != null and verdict != null and typeof(prov) == TYPE_DICTIONARY and typeof(verdict) == TYPE_DICTIONARY:
+		var abs_path := ProjectSettings.globalize_path(source_file)
+		if FileAccess.file_exists(abs_path):
+			var actual_sha := FileAccess.get_sha256(abs_path).to_lower()
+			var vrd_sha := str(verdict.get("asset_file_sha256", "")).to_lower()
+			var prov_sha := str(prov.get("file_sha256", "")).to_lower()
+			var direct_match := (actual_sha == vrd_sha and actual_sha == prov_sha)
+			var receipt_match := false
+			var receipt = _read_json(meta_dir.path_join("delivery_receipt.json"))
+			if not direct_match and receipt != null and typeof(receipt) == TYPE_DICTIONARY:
+				receipt_match = (
+					actual_sha == str(receipt.get("delivered_sha256", "")).to_lower()
+					and str(receipt.get("source_sha256", "")).to_lower() == vrd_sha
+					and str(receipt.get("source_sha256", "")).to_lower() == prov_sha
+				)
+			if not direct_match and not receipt_match:
+				errors.append("sha256_mismatch_with_verdict_or_provenance")
+
 	return {
 		"allowed": errors.is_empty(),
 		"meta_dir": meta_dir,

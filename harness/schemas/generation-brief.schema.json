@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artharness.local/schemas/generation-brief.schema.json",
+  "title": "ArtHarness Universal Generation Brief",
+  "description": "Tool-agnostic intermediate representation (IR) for any AI generation tool or autonomous AI agent to dynamically plan workflows, LoRAs, and API parameters without rigid per-tool coupling.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "target_tool",
+    "harness_ref",
+    "asset_type",
+    "subject",
+    "intent",
+    "technical_contract",
+    "style_anchors",
+    "rework_feedback",
+    "tool_hints",
+    "ai_orchestration_prompt"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "target_tool": { "type": "string", "minLength": 1 },
+    "harness_ref": { "type": "string", "pattern": "^.+@.+$" },
+    "asset_type": { "type": "string", "minLength": 1 },
+    "subject": { "type": "string", "minLength": 1 },
+    "seed": { "type": ["integer", "string", "null"] },
+    "intent": {
+      "type": "object",
+      "required": [
+        "positive_description",
+        "negative_description",
+        "positive_prompt",
+        "negative_prompt",
+        "must",
+        "must_not",
+        "prefer",
+        "palette"
+      ],
+      "properties": {
+        "positive_description": { "type": "string" },
+        "negative_description": { "type": "string" },
+        "positive_prompt": { "type": "string" },
+        "negative_prompt": { "type": "string" },
+        "shape_language": { "type": "object" },
+        "must": { "type": "array", "items": { "type": "string" } },
+        "must_not": { "type": "array", "items": { "type": "string" } },
+        "prefer": { "type": "array", "items": { "type": "string" } },
+        "palette": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": true
+    },
+    "technical_contract": { "type": "object" },
+    "style_anchors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ref_id", "path", "sha256"],
+        "properties": {
+          "ref_id": { "type": "string" },
+          "path": { "type": "string" },
+          "sha256": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "rework_feedback": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "tool_hints": { "type": "object" },
+    "ai_orchestration_prompt": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

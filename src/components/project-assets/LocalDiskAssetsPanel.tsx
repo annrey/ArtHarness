@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import {
   compileLocalPrompt,
+  fetchDeliveryPreview,
   fetchLocalAssets,
   fetchLocalHealth,
   fetchLocalReport,
@@ -21,6 +22,7 @@ import {
   formatVerdictStatusLabel,
   submitHumanOverride,
   type CompiledPromptResponse,
+  type DeliveryPreviewManifest,
   type DiskAssetEntry,
   type DiskSpecSummary,
   type GenerationTool,
@@ -34,6 +36,8 @@ export function LocalDiskAssetsPanel() {
   const [assets, setAssets] = useState<DiskAssetEntry[]>([]);
   const [specs, setSpecs] = useState<DiskSpecSummary[]>([]);
   const [report, setReport] = useState<ProjectReportSummary | null>(null);
+  const [deliveryPreview, setDeliveryPreview] =
+    useState<DeliveryPreviewManifest | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [reviewer, setReviewer] = useState('');
@@ -43,10 +47,10 @@ export function LocalDiskAssetsPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [overrideFeedback, setOverrideFeedback] = useState<string | null>(null);
 
-  // P2 Prompt Compiler state
+  // Universal / P2 Prompt Compiler state
   const [showCompiler, setShowCompiler] = useState(false);
   const [compileSpecPath, setCompileSpecPath] = useState('');
-  const [compileTool, setCompileTool] = useState<GenerationTool>('midjourney');
+  const [compileTool, setCompileTool] = useState<GenerationTool>('universal');
   const [compileType, setCompileType] = useState('ui_icon');
   const [compileSubject, setCompileSubject] = useState('');
   const [compiling, setCompiling] = useState(false);
@@ -59,14 +63,16 @@ export function LocalDiskAssetsPanel() {
     setOfflineError(null);
     try {
       await fetchLocalHealth();
-      const [assetRows, specRows, reportData] = await Promise.all([
+      const [assetRows, specRows, reportData, previewData] = await Promise.all([
         fetchLocalAssets(),
         fetchLocalSpecs(),
         fetchLocalReport().catch(() => null),
+        fetchDeliveryPreview('godot').catch(() => null),
       ]);
       setAssets(assetRows);
       setSpecs(specRows);
       setReport(reportData);
+      setDeliveryPreview(previewData);
       if (specRows.length > 0) {
         setCompileSpecPath((prev) => prev || specRows[0].path);
       }
@@ -153,6 +159,8 @@ export function LocalDiskAssetsPanel() {
     if (!compiled) return;
     const text = compiled.workflow
       ? JSON.stringify(compiled.workflow, null, 2)
+      : compiled.tool === 'universal' && compiled.universal_brief
+      ? JSON.stringify(compiled.universal_brief, null, 2)
       : compiled.positive_prompt;
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedPrompt(true);
@@ -213,6 +221,12 @@ export function LocalDiskAssetsPanel() {
               {report.first_pass_stats.total_first_pass}）
             </span>
           )}
+          {deliveryPreview && (
+            <span className="font-mono text-[11px] px-2 py-0.5 rounded-sm bg-[#15201B] border border-[#284537] text-[#7EC89B]">
+              P4 交付就绪：可交付 {deliveryPreview.summary.deliverable_count} · 阻断{' '}
+              {deliveryPreview.summary.blocked_count}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -221,7 +235,7 @@ export function LocalDiskAssetsPanel() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0A0A0B] bg-[#F4F1EA] hover:bg-white rounded-sm"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{showCompiler ? '收起约束编译' : 'P2 约束编译（compile-prompt）'}</span>
+            <span>{showCompiler ? '收起约束编译' : '通用 AI 约束编译'}</span>
           </button>
           <button
             type="button"
@@ -234,15 +248,15 @@ export function LocalDiskAssetsPanel() {
         </div>
       </div>
 
-      {/* Collapsible P2 Prompt Compiler */}
+      {/* Collapsible Universal / Tool Prompt Compiler */}
       {showCompiler && (
         <section className="p-5 bg-[#121215] border border-[#34323B] rounded-md space-y-4">
           <div className="space-y-0.5">
             <h2 className="text-sm font-medium text-[#F4F1EA]">
-              生成前约束编译（compile-prompt）
+              生成前约束编译（Universal Generation Brief IR）
             </h2>
             <p className="text-[11px] text-[#8E8A84]">
-              将 YAML 风格基因、CIE Lab 色板与资产契约翻译为 ComfyUI / Gemini / Midjourney 可直接使用的输入（绝不跳过后续自动校验）。
+              默认输出工具无关的标准化 Universal Brief JSON，由任意 AI Agent 动态决策工作流、LoRA 与参数；亦可直接编译为 ComfyUI / Gemini / Midjourney 输入。
             </p>
           </div>
           <form onSubmit={handleCompileSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -262,9 +276,10 @@ export function LocalDiskAssetsPanel() {
               onChange={(e) => setCompileTool(e.target.value as GenerationTool)}
               className="sm:col-span-2 h-9 px-2.5 text-xs bg-[#0D0D10] border border-[#26252B] text-[#F4F1EA] rounded-sm"
             >
-              <option value="midjourney">Midjourney</option>
+              <option value="universal">通用 AI 规范简报</option>
               <option value="comfyui">ComfyUI</option>
               <option value="gemini">Gemini</option>
+              <option value="midjourney">Midjourney</option>
             </select>
             <select
               value={compileType}
@@ -311,7 +326,13 @@ export function LocalDiskAssetsPanel() {
                   ) : (
                     <Copy className="w-3 h-3" />
                   )}
-                  <span>{compiled.workflow ? '复制 Workflow JSON' : '复制正向提示词'}</span>
+                  <span>
+                    {compiled.workflow
+                      ? '复制 Workflow JSON'
+                      : compiled.tool === 'universal' && compiled.universal_brief
+                      ? '复制 Universal Brief JSON'
+                      : '复制正向提示词'}
+                  </span>
                 </button>
               </div>
               <pre className="text-[11px] font-mono text-[#EAE6DD] whitespace-pre-wrap break-words bg-[#121215] p-2.5 rounded-sm border border-[#1E1D22]">
@@ -404,6 +425,16 @@ export function LocalDiskAssetsPanel() {
                     {selected.asset_id}
                   </h2>
                 </div>
+
+                {selected.preview_url && (
+                  <div className="p-2 bg-[#0D0D10] border border-[#222126] rounded-sm flex items-center justify-center">
+                    <img
+                      src={selected.preview_url}
+                      alt={`${selected.asset_id} preview`}
+                      className="max-h-56 w-auto object-contain rounded-sm"
+                    />
+                  </div>
+                )}
 
                 {selected.provenance && (
                   <div className="p-3.5 bg-[#0D0D10] border border-[#222126] rounded-sm text-xs space-y-1.5">

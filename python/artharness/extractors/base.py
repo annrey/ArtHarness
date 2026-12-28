@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 VlmCaller = Callable[[Path, dict[str, Any], dict[str, Any]], dict[str, Any]]
 TurntableRenderer = Callable[[Path, Path, list[str]], list[Path]]
+EmbeddingFn = Callable[[Path], Any]
 
 
 @dataclass
@@ -23,6 +24,7 @@ class ExtractorContext:
     cache_dir: Path | None = None
     vlm_caller: VlmCaller | None = None
     turntable_renderer: TurntableRenderer | None = None
+    embedding_fn: EmbeddingFn | None = None
 
 
 @dataclass

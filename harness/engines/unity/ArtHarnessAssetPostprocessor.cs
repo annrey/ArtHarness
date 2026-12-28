@@ -1,17 +1,57 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
-using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// ArtHarness P4 Unity Editor AssetPostprocessor template.
-/// Place under Assets/Editor/ to automatically check ArtHarness provenance.json
-/// and verdict.json when textures or 3D models are imported into Unity.
+/// ArtHarness P4 Unity Editor AssetPostprocessor template (hardened).
+/// Place under Assets/Editor/ to automatically check ArtHarness provenance.json,
+/// verdict.json, delivery_receipt.json SHA-256 hash chain, and G-3D-TEX contract hints.
 /// </summary>
 public class ArtHarnessAssetPostprocessor : AssetPostprocessor
 {
+    [Serializable]
+    private class LicenseDto { public string status; }
+
+    [Serializable]
+    private class ContentCredentialsDto { public string implicit_label_status; }
+
+    [Serializable]
+    private class ProvenanceDto
+    {
+        public string file_sha256;
+        public LicenseDto license;
+        public ContentCredentialsDto content_credentials;
+    }
+
+    [Serializable]
+    private class HumanOverrideDto { public string decision; }
+
+    [Serializable]
+    private class RuleResultDto
+    {
+        public string rule_id;
+        public int expected;
+    }
+
+    [Serializable]
+    private class VerdictDto
+    {
+        public string overall_status;
+        public string asset_file_sha256;
+        public HumanOverrideDto[] human_overrides;
+        public RuleResultDto[] rule_results;
+    }
+
+    [Serializable]
+    private class DeliveryReceiptDto
+    {
+        public string source_sha256;
+        public string delivered_sha256;
+    }
+
     private void OnPreprocessTexture()
     {
         var result = ValidateMetadata(assetPath);
@@ -20,7 +60,7 @@ public class ArtHarnessAssetPostprocessor : AssetPostprocessor
         var importer = assetImporter as TextureImporter;
         if (importer != null && result.MaxTexturePx > 0 && importer.maxTextureSize > result.MaxTexturePx)
         {
-            Debug.LogWarning($"[ArtHarness] {assetPath}: maxTextureSize ({importer.maxTextureSize}) exceeds contract ({result.MaxTexturePx}).");
+            Debug.LogWarning($"[ArtHarness] {assetPath}: maxTextureSize ({importer.maxTextureSize}) exceeds G-3D-TEX contract ({result.MaxTexturePx}).");
         }
     }
 
@@ -90,17 +130,23 @@ public class ArtHarnessAssetPostprocessor : AssetPostprocessor
         return parent;
     }
 
-    private static string ExtractJsonString(string json, string key)
+    private static string ComputeSha256(string fullPath)
     {
-        var match = Regex.Match(json, $"\"{Regex.Escape(key)}\"\\s*:\\s*\"([^\"]*)\"");
-        return match.Success ? match.Groups[1].Value : string.Empty;
+        using (var sha = SHA256.Create())
+        using (var stream = File.OpenRead(fullPath))
+        {
+            var hash = sha.ComputeHash(stream);
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+        }
     }
 
     private static GateResult ValidateMetadata(string unityAssetPath)
     {
+        var fullPath = Path.GetFullPath(unityAssetPath);
         var metaDir = ResolveMetaDir(unityAssetPath);
         var provPath = Path.Combine(metaDir, "provenance.json");
         var vrdPath = Path.Combine(metaDir, "verdict.json");
+        var receiptPath = Path.Combine(metaDir, "delivery_receipt.json");
         var warnings = "";
         var maxTex = 0;
 
@@ -108,8 +154,8 @@ public class ArtHarnessAssetPostprocessor : AssetPostprocessor
         {
             return GateResult.Block("missing_provenance_json");
         }
-        var provJson = File.ReadAllText(provPath);
-        var licStatus = ExtractJsonString(provJson, "status");
+        var prov = JsonUtility.FromJson<ProvenanceDto>(File.ReadAllText(provPath));
+        var licStatus = prov?.license?.status ?? "";
         if (string.IsNullOrWhiteSpace(licStatus) ||
             licStatus == "unknown" ||
             licStatus == "observation_only")
@@ -117,7 +163,7 @@ public class ArtHarnessAssetPostprocessor : AssetPostprocessor
             return GateResult.Block($"invalid_license_status:{licStatus}");
         }
 
-        var impStatus = ExtractJsonString(provJson, "implicit_label_status");
+        var impStatus = prov?.content_credentials?.implicit_label_status ?? "pending";
         if (impStatus != "embedded" && impStatus != "preserved")
         {
             warnings = "implicit_ai_label_pending";
@@ -127,10 +173,62 @@ public class ArtHarnessAssetPostprocessor : AssetPostprocessor
         {
             return GateResult.Block("missing_verdict_json");
         }
-        var vrdJson = File.ReadAllText(vrdPath);
-        var overall = ExtractJsonString(vrdJson, "overall_status");
-        var hasException = Regex.IsMatch(vrdJson, "\"decision\"\\s*:\\s*\"approve_exception\"");
+        var vrd = JsonUtility.FromJson<VerdictDto>(File.ReadAllText(vrdPath));
+        if (vrd == null)
+        {
+            return GateResult.Block("invalid_verdict_json");
+        }
 
+        // SHA-256 hash-chain check (source file OR labeled delivery via delivery_receipt.json)
+        if (File.Exists(fullPath))
+        {
+            var actualSha = ComputeSha256(fullPath);
+            var directMatch = actualSha == (vrd.asset_file_sha256 ?? "").ToLowerInvariant() &&
+                              actualSha == (prov.file_sha256 ?? "").ToLowerInvariant();
+            var receiptMatch = false;
+            if (!directMatch && File.Exists(receiptPath))
+            {
+                var receipt = JsonUtility.FromJson<DeliveryReceiptDto>(File.ReadAllText(receiptPath));
+                if (receipt != null)
+                {
+                    receiptMatch =
+                        actualSha == (receipt.delivered_sha256 ?? "").ToLowerInvariant() &&
+                        (receipt.source_sha256 ?? "").ToLowerInvariant() == (vrd.asset_file_sha256 ?? "").ToLowerInvariant() &&
+                        (receipt.source_sha256 ?? "").ToLowerInvariant() == (prov.file_sha256 ?? "").ToLowerInvariant();
+                }
+            }
+            if (!directMatch && !receiptMatch)
+            {
+                return GateResult.Block("sha256_mismatch_with_verdict_or_provenance");
+            }
+        }
+
+        if (vrd.rule_results != null)
+        {
+            foreach (var rr in vrd.rule_results)
+            {
+                if (rr != null && rr.rule_id == "G-3D-TEX" && rr.expected > 0)
+                {
+                    maxTex = rr.expected;
+                    break;
+                }
+            }
+        }
+
+        var hasException = false;
+        if (vrd.human_overrides != null)
+        {
+            foreach (var ov in vrd.human_overrides)
+            {
+                if (ov != null && ov.decision == "approve_exception")
+                {
+                    hasException = true;
+                    break;
+                }
+            }
+        }
+
+        var overall = vrd.overall_status ?? "untested";
         if (overall == "pass")
         {
             return GateResult.Allow(warnings, maxTex);

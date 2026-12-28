@@ -291,7 +291,7 @@ def cmd_serve(root: Path, host: str, port: int) -> None:
 
 @main.command("compile-prompt")
 @click.argument("spec_path", type=click.Path(exists=True, path_type=Path))
-@click.option("--tool", required=True, type=click.Choice(list(SUPPORTED_TOOLS)), help="Target generation tool.")
+@click.option("--tool", default="universal", help="Target tool name (e.g. universal, comfyui, gemini, midjourney, or any custom tool/agent).")
 @click.option("--type", "asset_type", required=True, help="Asset type (e.g. ui_icon, character, prop).")
 @click.option("--subject", required=True, help="Subject description to compile.")
 @click.option("--seed", default=None, type=int, help="Optional deterministic seed.")
@@ -693,6 +693,7 @@ def cmd_embed_label(
 @click.option("--spec", "spec_path", type=click.Path(exists=True, path_type=Path), default=None, help="Optional YAML Harness Spec.")
 @click.option("--embed-labels/--no-embed-labels", default=True, help="Embed implicit AI labels into delivered PNG/JPEG/GLB/glTF files.")
 @click.option("--producer", default="ArtHarness")
+@click.option("--strict/--no-strict", default=True, help="Strict mode blocks untested assets; --no-strict downgrades untested-only (0 fail) to warn.")
 @click.option("--fail-on-blocked", is_flag=True, default=False, help="Exit with code 2 if any asset is blocked.")
 def cmd_package_delivery(
     assets_dir: Path,
@@ -701,6 +702,7 @@ def cmd_package_delivery(
     spec_path: Path | None,
     embed_labels: bool,
     producer: str,
+    strict: bool,
     fail_on_blocked: bool,
 ) -> None:
     """Package eligible assets with implicit labels, delivery-manifest.json, and compliance checklist."""
@@ -712,6 +714,7 @@ def cmd_package_delivery(
         spec=spec,
         embed_labels=embed_labels,
         producer=producer,
+        strict=strict,
         dry_run=False,
     )
     s = manifest["summary"]

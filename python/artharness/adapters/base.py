@@ -28,6 +28,7 @@ class CompiledPrompt:
     anchor_references: list[AnchorReference] = field(default_factory=list)
     manual_instructions: str = ""
     rework_adjustments: list[str] = field(default_factory=list)
+    universal_brief: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

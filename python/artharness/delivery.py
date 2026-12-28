@@ -208,6 +208,19 @@ def evaluate_engine_import_gate(
         else:
             warnings.append(msg)
 
+    if (
+        not strict
+        and overall_status == "untested"
+        and "verdict_not_approved:untested" in errors
+        and vrd is not None
+        and not any(
+            isinstance(rr, dict) and rr.get("status") == "fail"
+            for rr in vrd.get("rule_results", [])
+        )
+    ):
+        errors = [e for e in errors if e != "verdict_not_approved:untested"]
+        warnings.append("non_strict_untested_allowed")
+
     if errors:
         action = "block"
         allowed = False
@@ -217,10 +230,6 @@ def evaluate_engine_import_gate(
     else:
         action = "allow"
         allowed = True
-
-    if not strict and errors and overall_status == "untested":
-        # Non-strict mode never silently passes missing provenance/license/verdict failures
-        pass
 
     return {
         "allowed": allowed,
@@ -301,6 +310,7 @@ def build_delivery_bundle(
     spec: dict[str, Any] | None = None,
     embed_labels: bool = True,
     producer: str = "ArtHarness",
+    strict: bool = True,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Scan assets_dir, block non-compliant assets, embed implicit labels, and write delivery-manifest.json."""
@@ -326,7 +336,7 @@ def build_delivery_bundle(
             adir,
             target_engine=engine_key,
             spec=spec,
-            strict=True,
+            strict=strict,
             require_implicit_label=False,
         )
         if not gate["allowed"]:
@@ -454,7 +464,7 @@ def build_delivery_bundle(
         "manifest_id": f"dlv-{uuid.uuid4().hex[:12]}",
         "generated_at": utc_now_iso(),
         "target_engine": engine_key,
-        "strict_mode": True,
+        "strict_mode": strict,
         "harness_ref": next(iter(sorted(harness_refs))) if len(harness_refs) == 1 else None,
         "summary": {
             "total_scanned": len(asset_dirs),

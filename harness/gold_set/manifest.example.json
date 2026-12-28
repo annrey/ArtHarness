@@ -13,7 +13,7 @@
       "asset_type": "character",
       "human_label": "reject",
       "failed_reasons": [
-        "R-COLOR-01",
+        "G-2D-PALETTE",
         "高饱和霓虹边缘违背项目配色规范"
       ]
     },
@@ -22,6 +22,7 @@
       "asset_type": "ui_icon",
       "human_label": "reject",
       "failed_reasons": [
+        "G-2D-SIL",
         "64x64 缩略图下剪影难以辨识"
       ]
     }
