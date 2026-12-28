@@ -84,6 +84,7 @@ export interface DiskAssetEntry {
   asset_type: string;
   harness_ref: string;
   dir: string;
+  preview_url?: string | null;
   provenance?: DiskProvenance | null;
   verdict?: DiskVerdict | null;
 }
@@ -189,7 +190,7 @@ export async function submitHumanOverride(
   return data.verdict;
 }
 
-export type GenerationTool = 'comfyui' | 'gemini' | 'midjourney';
+export type GenerationTool = string;
 
 export interface CompiledPromptResponse {
   tool: GenerationTool;
@@ -204,6 +205,19 @@ export interface CompiledPromptResponse {
   anchor_references: { ref_id: string; path: string; sha256: string }[];
   manual_instructions: string;
   rework_adjustments: string[];
+  universal_brief?: Record<string, unknown> | null;
+}
+
+export interface DeliveryPreviewManifest {
+  target_engine: string;
+  summary: {
+    total_scanned: number;
+    deliverable_count: number;
+    blocked_count: number;
+    warn_count: number;
+    exception_approved_count: number;
+    implicit_labeled_count: number;
+  };
 }
 
 export interface ProjectReportSummary {
@@ -238,6 +252,20 @@ export async function fetchLocalReport(
     throw new Error(`HTTP ${res.status}`);
   }
   return (await res.json()) as ProjectReportSummary;
+}
+
+export async function fetchDeliveryPreview(
+  engine = 'godot',
+  baseUrl = ''
+): Promise<DeliveryPreviewManifest> {
+  const res = await fetch(
+    `${baseUrl}/api/delivery-preview?engine=${encodeURIComponent(engine)}`
+  );
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { manifest: DeliveryPreviewManifest };
+  return data.manifest;
 }
 
 export async function compileLocalPrompt(

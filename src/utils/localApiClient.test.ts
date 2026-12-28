@@ -131,3 +131,67 @@ test('compileLocalPrompt and fetchLocalReport match P2 API contracts', async () 
     globalThis.fetch = origFetch;
   }
 });
+
+test('universal compile and fetchDeliveryPreview match hardened API contracts', async () => {
+  const { compileLocalPrompt, fetchDeliveryPreview } = await import('./localApiClient');
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/delivery-preview')) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          manifest: {
+            target_engine: 'godot',
+            summary: {
+              total_scanned: 4,
+              deliverable_count: 3,
+              blocked_count: 1,
+              warn_count: 0,
+              exception_approved_count: 0,
+              implicit_labeled_count: 3,
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        compiled: {
+          tool: 'universal',
+          harness_ref: 'ink-tactics@0.3.0',
+          asset_type: 'ui_icon',
+          subject: 'jade seal',
+          positive_prompt: 'jade seal',
+          negative_prompt: '',
+          system_instruction: 'orchestrate',
+          parameters: {},
+          anchor_references: [],
+          manual_instructions: '',
+          rework_adjustments: [],
+          universal_brief: { schema_version: '1.0', target_tool: 'universal' },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const preview = await fetchDeliveryPreview('godot');
+    assert.equal(preview.summary.deliverable_count, 3);
+    assert.equal(preview.summary.blocked_count, 1);
+
+    const compiled = await compileLocalPrompt({
+      spec_path: 'harness/styles/ink-tactics.yaml',
+      tool: 'universal',
+      asset_type: 'ui_icon',
+      subject: 'jade seal',
+    });
+    assert.equal(compiled.tool, 'universal');
+    assert.ok(compiled.universal_brief);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

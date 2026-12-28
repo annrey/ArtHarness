@@ -55,6 +55,7 @@ def run_generation_loop(
     final_status = "untested"
     final_asset_id = asset_id_prefix
 
+    stop_reason = "max_attempts_reached"
     for attempt_idx in range(1, max_attempts + 1):
         asset_id = (
             f"{asset_id_prefix}_a{attempt_idx}" if max_attempts > 1 else asset_id_prefix
@@ -98,10 +99,12 @@ def run_generation_loop(
         final_status = status
         final_asset_id = asset_id
         ticket = verdict.get("rework_ticket")
+        failed_rules = list(ticket.get("failed_rules", [])) if ticket else []
+        prompt_adjustments = list(ticket.get("prompt_adjustments", [])) if ticket else []
         next_adjustments: list[str] = []
         if ticket:
             next_adjustments = list(
-                ticket.get("prompt_adjustments") or ticket.get("suggestions") or []
+                prompt_adjustments or ticket.get("suggestions") or []
             )
 
         attempts.append(
@@ -114,11 +117,19 @@ def run_generation_loop(
                 "provenance_path": str(gen_res.provenance_path),
                 "verdict_path": str(vrd_path),
                 "rework_adjustments_used": list(rework_adjustments),
-                "failed_rules": list(ticket.get("failed_rules", [])) if ticket else [],
+                "failed_rules": failed_rules,
             }
         )
 
-        if status == "pass" or (stop_on_warn and status == "warn"):
+        if status == "pass":
+            stop_reason = "passed"
+            break
+        if stop_on_warn and status == "warn":
+            stop_reason = "warn_accepted"
+            break
+        if not failed_rules and not prompt_adjustments:
+            # Fail-Closed preserved: final_status remains 'untested', but avoid useless retries
+            stop_reason = "no_actionable_failures"
             break
 
         prev_asset_id = asset_id
@@ -134,6 +145,7 @@ def run_generation_loop(
         "attempts": attempts,
         "attempt_count": len(attempts),
         "first_pass_succeeded": first_pass_succeeded,
+        "stop_reason": stop_reason,
         "final_status": final_status,
         "final_asset_id": final_asset_id,
     }

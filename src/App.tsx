@@ -168,7 +168,7 @@ export default function App() {
       <footer className="relative z-10 border-t border-[#1E1D22] py-6">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#7C7872]">
           <span>
-            ArtHarness · 游戏优先的 2D / 3D 美术风格约束与资产门禁（P0 本地存储 · 空间音频与影视调色已冻结）
+            ArtHarness · 游戏优先的 2D / 3D 美术风格约束与资产门禁（P0–P4 完整管线 · 空间音频与影视调色已冻结）
           </span>
           <button
             type="button"

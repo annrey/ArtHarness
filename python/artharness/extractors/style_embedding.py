@@ -120,13 +120,54 @@ class StyleEmbeddingExtractor(BaseExtractor):
         if not resolved:
             return ExtractorResult(untested_reason="style_anchor_files_missing_on_disk")
 
-        target_vec = _cached_descriptor(ctx.asset_path, ctx.cache_dir)
-        anchor_vecs: list[np.ndarray] = []
-        anchor_sims: dict[str, float] = {}
-        for ref_id, path in resolved:
-            avec = _cached_descriptor(path, ctx.cache_dir)
-            anchor_vecs.append(avec)
-            anchor_sims[ref_id] = round(float(np.dot(target_vec, avec)), 4)
+        target_backend = "local_lab_edge_descriptor_v1"
+        embed_fn = ctx.embedding_fn
+        if embed_fn is None and __import__("os").environ.get("ARTHARNESS_EMBEDDING_BACKEND") == "open_clip":
+            try:
+                import open_clip  # type: ignore[import-not-found]
+                import torch  # type: ignore[import-not-found]
+
+                model, _, preprocess = open_clip.create_model_and_transforms(
+                    "ViT-B-32", pretrained="laion2b_s34b_b79k"
+                )
+                model.eval()
+
+                def _clip_embed(img_path: Path) -> np.ndarray:
+                    with Image.open(img_path) as im:
+                        tensor = preprocess(im.convert("RGB")).unsqueeze(0)
+                    with torch.no_grad():
+                        feats = model.encode_image(tensor).float().numpy().reshape(-1)
+                    n = float(np.linalg.norm(feats))
+                    return feats / n if n > 1e-12 else feats
+
+                embed_fn = _clip_embed
+                target_backend = "open_clip_vit_b32"
+            except Exception:
+                target_backend = "local_lab_edge_descriptor_v1 (open_clip_unavailable_fallback)"
+
+        if embed_fn is not None:
+            def _vec_of(path: Path) -> np.ndarray:
+                arr = np.asarray(embed_fn(path), dtype=np.float64).reshape(-1)
+                n = float(np.linalg.norm(arr))
+                return arr / n if n > 1e-12 else arr
+
+            if ctx.embedding_fn is not None:
+                target_backend = "custom_embedding_fn"
+            target_vec = _vec_of(ctx.asset_path)
+            anchor_vecs: list[np.ndarray] = []
+            anchor_sims: dict[str, float] = {}
+            for ref_id, path in resolved:
+                avec = _vec_of(path)
+                anchor_vecs.append(avec)
+                anchor_sims[ref_id] = round(float(np.dot(target_vec, avec)), 4)
+        else:
+            target_vec = _cached_descriptor(ctx.asset_path, ctx.cache_dir)
+            anchor_vecs = []
+            anchor_sims = {}
+            for ref_id, path in resolved:
+                avec = _cached_descriptor(path, ctx.cache_dir)
+                anchor_vecs.append(avec)
+                anchor_sims[ref_id] = round(float(np.dot(target_vec, avec)), 4)
 
         centroid = np.mean(np.stack(anchor_vecs, axis=0), axis=0)
         cnorm = float(np.linalg.norm(centroid))
@@ -140,7 +181,7 @@ class StyleEmbeddingExtractor(BaseExtractor):
             "max_nearest_anchor_similarity": round(sim_max, 4),
         }
         evidence = {
-            "backend": "local_lab_edge_descriptor_v1",
+            "backend": target_backend,
             "anchor_count": len(resolved),
             "anchor_similarities": anchor_sims,
         }

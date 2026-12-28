@@ -16,13 +16,10 @@ DEFAULT_GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image-preview"
 GeminiApiCaller = Callable[[CompiledPrompt, str], tuple[bytes, dict[str, Any]]]
 
 
-def _default_gemini_call(
-    compiled: CompiledPrompt, model: str, api_key: str
-) -> tuple[bytes, dict[str, Any]]:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
-        f":generateContent?key={api_key}"
-    )
+def _build_gemini_request_payload(
+    compiled: CompiledPrompt, model: str
+) -> dict[str, Any]:
+    """Build Gemini generateContent payload with open generation_config pass-through and aspectRatio."""
     parts: list[dict[str, Any]] = [{"text": compiled.positive_prompt}]
     for anchor in compiled.anchor_references:
         anchor_path = Path(anchor.path)
@@ -36,11 +33,32 @@ def _default_gemini_call(
                     }
                 }
             )
-    payload: dict[str, Any] = {
+
+    raw_gen_cfg = compiled.parameters.get("generation_config", {})
+    gen_config: dict[str, Any] = dict(raw_gen_cfg) if isinstance(raw_gen_cfg, dict) else {}
+    gen_config.setdefault("responseModalities", ["IMAGE", "TEXT"])
+
+    aspect_ratio = compiled.parameters.get("aspect_ratio")
+    if isinstance(aspect_ratio, str) and aspect_ratio.strip():
+        image_cfg = dict(gen_config.get("imageConfig", {})) if isinstance(gen_config.get("imageConfig"), dict) else {}
+        image_cfg.setdefault("aspectRatio", aspect_ratio.strip())
+        gen_config["imageConfig"] = image_cfg
+
+    return {
         "system_instruction": {"parts": [{"text": compiled.system_instruction}]},
         "contents": [{"parts": parts}],
-        "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
+        "generationConfig": gen_config,
     }
+
+
+def _default_gemini_call(
+    compiled: CompiledPrompt, model: str, api_key: str
+) -> tuple[bytes, dict[str, Any]]:
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
+        f":generateContent?key={api_key}"
+    )
+    payload = _build_gemini_request_payload(compiled, model)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -60,7 +78,7 @@ def _default_gemini_call(
 
 
 class GeminiImageAdapter:
-    """Official Gemini API adapter — translates Harness Spec into system_instruction + anchor refs and records provenance."""
+    """Official Gemini API adapter — supports open generation_config pass-through and records provenance."""
 
     def __init__(
         self,
@@ -75,10 +93,16 @@ class GeminiImageAdapter:
             or os.environ.get("GEMINI_API_KEY")
             or ""
         )
-        self.model = model or os.environ.get(
-            "ARTHARNESS_GEMINI_IMAGE_MODEL", DEFAULT_GEMINI_IMAGE_MODEL
-        )
+        self.explicit_model = model
         self.api_caller = api_caller
+
+    def _resolve_model(self, spec: dict[str, Any]) -> str:
+        if self.explicit_model:
+            return self.explicit_model
+        profile_model = spec.get("generation_profiles", {}).get("gemini", {}).get("model")
+        if isinstance(profile_model, str) and profile_model.strip():
+            return profile_model.strip()
+        return os.environ.get("ARTHARNESS_GEMINI_IMAGE_MODEL", DEFAULT_GEMINI_IMAGE_MODEL)
 
     def generate(
         self,
@@ -110,11 +134,12 @@ class GeminiImageAdapter:
             rework_adjustments=rework_adjustments,
             spec_dir=spec_dir,
         )
+        resolved_model = self._resolve_model(spec)
 
         if self.api_caller is not None:
-            image_bytes, meta = self.api_caller(compiled, self.model)
+            image_bytes, meta = self.api_caller(compiled, resolved_model)
         else:
-            image_bytes, meta = _default_gemini_call(compiled, self.model, self.api_key)
+            image_bytes, meta = _default_gemini_call(compiled, resolved_model, self.api_key)
 
         asset_dir = root.resolve() / "assets" / asset_type / asset_id
         export_dir = asset_dir / "export"
@@ -132,8 +157,8 @@ class GeminiImageAdapter:
             "source_stage": "2d_generated",
             "generator": {
                 "tool": "gemini",
-                "model": str(meta.get("model", self.model)),
-                "model_version": str(meta.get("model_version", meta.get("model", self.model))),
+                "model": str(meta.get("model", resolved_model)),
+                "model_version": str(meta.get("model_version", meta.get("model", resolved_model))),
                 "prompt": compiled.positive_prompt,
                 "negative_prompt": compiled.negative_prompt,
                 "seed": seed,

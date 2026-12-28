@@ -242,6 +242,8 @@ def evaluate_gold_set(
     false_positives = 0
     false_negatives = 0
     untested = 0
+    attribution_checked = 0
+    attribution_hits = 0
     rule_hits: Counter[str] = Counter()
     results: list[dict[str, Any]] = []
 
@@ -257,12 +259,20 @@ def evaluate_gold_set(
             offline=offline,
         )
         sys_status = verdict["overall_status"]
+        failed_ids = [r["rule_id"] for r in verdict["rule_results"] if r["status"] == "fail"]
         if sys_status == "untested":
             untested += 1
         elif human == "pass" and sys_status in ("pass", "warn"):
             agreed += 1
         elif human == "reject" and sys_status == "fail":
             agreed += 1
+            expected_rules = [
+                str(r) for r in item.get("failed_reasons", []) if str(r).startswith("G-")
+            ]
+            if expected_rules:
+                attribution_checked += 1
+                if set(expected_rules) & set(failed_ids):
+                    attribution_hits += 1
         elif human == "pass" and sys_status == "fail":
             false_positives += 1
         elif human == "reject" and sys_status in ("pass", "warn"):
@@ -278,7 +288,7 @@ def evaluate_gold_set(
                 "asset_type": item["asset_type"],
                 "human_label": human,
                 "system_status": sys_status,
-                "failed_rules": [r["rule_id"] for r in verdict["rule_results"] if r["status"] == "fail"],
+                "failed_rules": failed_ids,
             }
         )
 
@@ -291,6 +301,10 @@ def evaluate_gold_set(
         "false_positive_rate": round(false_positives / evaluated_decided, 4) if total else 0.0,
         "false_negative_rate": round(false_negatives / evaluated_decided, 4) if total else 0.0,
         "untested_rate": round(untested / total, 4) if total else 0.0,
+        "rule_attribution_accuracy": (
+            round(attribution_hits / attribution_checked, 4) if attribution_checked > 0 else None
+        ),
+        "rule_attribution_checked": attribution_checked,
         "rule_hit_counts": dict(rule_hits),
         "items": results,
     }
