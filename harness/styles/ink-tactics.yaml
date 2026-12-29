@@ -131,6 +131,14 @@ rules:
     threshold: 14.0
     severity: "fail"
     rationale: "防止画面主色系偏离项目 CIE Lab 色板"
+  - id: "G-2D-PALETTE-RATIO"
+    applies_to: ["character", "prop", "environment", "ui_icon"]
+    extractor: "color_palette_lab"
+    metric: "max_role_proportion_drift"
+    op: "<="
+    threshold: 0.35
+    severity: "warn"
+    rationale: "约束 60/30/10 主画布/结构色/点缀色面积配比秩序"
   - id: "G-2D-LUM"
     applies_to: ["character", "prop", "environment", "ui_icon"]
     extractor: "luminance_histogram"

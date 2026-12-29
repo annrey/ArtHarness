@@ -6,14 +6,19 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
 from PIL import Image
 
-from artharness.adapters import PreGateError, ThreeDGenerationAdapter, compile_3d_handoff
 from artharness.cli import main
-from artharness.engine import append_human_override, evaluate_asset, load_spec, sha256_file, utc_now_iso
+from artharness.engine import (
+    PreGateError,
+    append_human_override,
+    evaluate_asset,
+    load_spec,
+    sha256_file,
+    utc_now_iso,
+    verify_parent_2d_gate,
+)
 from artharness.schemas import validate_provenance, validate_verdict
-from artharness.server import create_app
 
 import sys
 
@@ -312,22 +317,12 @@ def test_modality_separation_preserves_ui_icon_behavior(tmp_path: Path) -> None:
 
 
 def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> None:
-    spec = load_spec(SPEC_PATH)
     glb_src = build_test_glb(tmp_path / "src" / "tripo_hero.glb")
-    adapter = ThreeDGenerationAdapter()
     runner = CliRunner()
 
     # 1. Missing parent verdict -> blocked
     with pytest.raises(PreGateError):
-        adapter.ingest_3d(
-            glb_src,
-            spec=spec,
-            tool="tripo",
-            asset_type="character",
-            asset_id="chr_blocked_missing",
-            parent_2d=tmp_path / "nonexistent_2d",
-            root=tmp_path,
-        )
+        verify_parent_2d_gate(tmp_path / "nonexistent_2d")
 
     # 2. Failed parent 2D verdict -> blocked (exit 3), no files created
     fail_parent = _create_parent_2d_verdict(
@@ -336,7 +331,7 @@ def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> No
     res_blocked = runner.invoke(
         main,
         [
-            "ingest-3d",
+            "ingest",
             str(glb_src),
             "--spec",
             str(SPEC_PATH),
@@ -358,12 +353,7 @@ def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> No
     # 3. Untested parent 2D verdict -> blocked
     untested_parent = _create_parent_2d_verdict(tmp_path, "chr_2d_untested", "untested")
     with pytest.raises(PreGateError):
-        compile_3d_handoff(
-            spec,
-            tool="hunyuan3d",
-            asset_type="character",
-            parent_2d=untested_parent,
-        )
+        verify_parent_2d_gate(untested_parent)
 
     # 4. Failed parent 2D with audited approve_exception -> allowed
     append_human_override(
@@ -372,25 +362,16 @@ def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> No
         decision="approve_exception",
         reason="intentional stylized hero contrast exception",
     )
-    exc_res = adapter.ingest_3d(
-        glb_src,
-        spec=spec,
-        tool="hunyuan3d",
-        asset_type="character",
-        asset_id="chr_exc_v01",
-        parent_2d=fail_parent,
-        root=tmp_path,
-    )
-    assert validate_provenance(exc_res.provenance) == []
-    assert exc_res.provenance["parent_asset_id"] == "chr_2d_fail"
-    assert "approve_exception" in exc_res.provenance["generator"]["parent_2d_gate_basis"]
+    gate_exc = verify_parent_2d_gate(fail_parent)
+    assert gate_exc["parent_asset_id"] == "chr_2d_fail"
+    assert "approve_exception" in gate_exc["gate_basis"]
 
-    # 5. Passing parent 2D verdict -> CLI ingest-3d succeeds, checks rules, shows up in report
+    # 5. Passing parent 2D verdict -> CLI ingest succeeds, checks rules, shows up in report
     pass_parent = _create_parent_2d_verdict(tmp_path, "chr_2d_pass", "pass")
     res_ok = runner.invoke(
         main,
         [
-            "ingest-3d",
+            "ingest",
             str(glb_src),
             "--spec",
             str(SPEC_PATH),
@@ -400,8 +381,11 @@ def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> No
             "character",
             "--asset-id",
             "chr_tripo_v01",
+            "--license-status",
+            "owned",
             "--parent-2d",
             str(pass_parent),
+            "--check",
             "--rules",
             "G-3D-VALID,G-3D-TRI,G-3D-TEX,G-3D-MAT,G-3D-GROUND,G-3D-PBR,G-3D-RIG,G-3D-UV,G-PROV-LIC",
             "--root",
@@ -423,39 +407,3 @@ def test_3d_pre_gate_blocks_and_allows_via_adapter_and_cli(tmp_path: Path) -> No
     assert rep.exit_code == 0
     summary = json.loads(rep.output)
     assert "tripo" in summary["by_tool"]
-
-
-def test_compile_3d_handoff_endpoint(tmp_path: Path) -> None:
-    styles_dir = tmp_path / "harness" / "styles"
-    styles_dir.mkdir(parents=True)
-    shutil.copy2(SPEC_PATH, styles_dir / "ink-tactics.yaml")
-    pass_parent = _create_parent_2d_verdict(tmp_path, "chr_2d_ok", "pass")
-    fail_parent = _create_parent_2d_verdict(tmp_path, "chr_2d_bad", "fail")
-
-    client = TestClient(create_app(tmp_path))
-
-    resp_ok = client.post(
-        "/api/compile-3d-handoff",
-        json={
-            "spec_path": "harness/styles/ink-tactics.yaml",
-            "tool": "tripo",
-            "asset_type": "character",
-            "parent_2d_path": str(pass_parent.relative_to(tmp_path)),
-            "subject": "ink swordsman",
-        },
-    )
-    assert resp_ok.status_code == 200
-    body = resp_ok.json()
-    assert body["ok"] is True
-    assert body["handoff"]["parent_2d_gate"]["parent_asset_id"] == "chr_2d_ok"
-
-    resp_blocked = client.post(
-        "/api/compile-3d-handoff",
-        json={
-            "spec_path": "harness/styles/ink-tactics.yaml",
-            "tool": "meshy",
-            "asset_type": "character",
-            "parent_2d_path": str(fail_parent.relative_to(tmp_path)),
-        },
-    )
-    assert resp_blocked.status_code == 409

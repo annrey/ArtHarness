@@ -449,3 +449,76 @@ def append_human_override(
         encoding="utf-8",
     )
     return verdict
+
+
+class PreGateError(ValueError):
+    """Raised when a 3D ingest violates the mandatory 2D pre-gate."""
+
+
+def verify_parent_2d_gate(parent_2d: Path) -> dict[str, Any]:
+    """Strictly enforce '2D 过审后才做 3D' pre-gate against a parent 2D verdict.json."""
+    vrd_path = parent_2d / "verdict.json" if parent_2d.is_dir() else parent_2d
+    if not vrd_path.exists():
+        raise PreGateError(
+            f"2D pre-gate blocked: verdict.json not found at {vrd_path}. "
+            "Run `artharness check` on the 2D asset first."
+        )
+
+    try:
+        verdict = json.loads(vrd_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise PreGateError(f"2D pre-gate blocked: failed to parse {vrd_path}: {exc}") from exc
+
+    schema_errors = validate_verdict(verdict)
+    if schema_errors:
+        raise PreGateError(
+            f"2D pre-gate blocked: invalid verdict schema at {vrd_path}: "
+            + "; ".join(schema_errors)
+        )
+
+    overall = str(verdict.get("overall_status", "untested"))
+    asset_id = str(verdict.get("asset_id", parent_2d.name))
+    overrides = verdict.get("human_overrides", [])
+    approved_override = next(
+        (
+            ov
+            for ov in overrides
+            if isinstance(ov, dict) and ov.get("decision") == "approve_exception"
+        ),
+        None,
+    )
+
+    if overall in ("pass", "warn"):
+        gate_basis = f"verdict_overall_{overall}"
+    elif approved_override is not None:
+        gate_basis = (
+            f"human_override:approve_exception(by={approved_override.get('reviewer', 'unknown')})"
+        )
+    else:
+        failed_rules = [
+            r.get("rule_id") for r in verdict.get("rule_results", []) if r.get("status") == "fail"
+        ]
+        untested_rules = [
+            r.get("rule_id")
+            for r in verdict.get("rule_results", [])
+            if r.get("status") == "untested"
+        ]
+        detail_parts = []
+        if failed_rules:
+            detail_parts.append(f"failed={failed_rules}")
+        if untested_rules:
+            detail_parts.append(f"untested={untested_rules}")
+        detail = ", ".join(detail_parts) or "no passing verdict"
+        raise PreGateError(
+            f"2D pre-gate blocked for '{asset_id}' (overall_status={overall}; {detail}). "
+            "2D 过审后才做 3D — fix the 2D asset or record an audited `approve_exception` override."
+        )
+
+    return {
+        "parent_asset_id": asset_id,
+        "parent_verdict_id": str(verdict.get("verdict_id", "")),
+        "parent_overall_status": overall,
+        "gate_basis": gate_basis,
+        "parent_asset_file_sha256": str(verdict.get("asset_file_sha256", "")),
+        "verdict_path": str(vrd_path.resolve()),
+    }

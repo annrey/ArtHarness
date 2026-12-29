@@ -1,86 +1,64 @@
 # ArtHarness（画枢）
 
-面向个人 / 独立游戏开发者的 **工具无关、本地优先** AI 美术风格约束与资产门禁工具（**P0–P4 核心主干已全部落地**）。
+面向个人 / 独立游戏开发者的 **低代码、规范驱动、Agent + Skill 编排** AI 美术风格约束与资产门禁工具。
 
-- 完整规划与路线图：[docs/planning-guide.md](./docs/planning-guide.md)（P0 → P4）
-- 美术资产与技术参考总索引（只读归档）：[docs/art-reference-index.md](./docs/art-reference-index.md)
-- 结构化参考库与授权边界（P1）：[harness/catalog/tools.yaml](./harness/catalog/tools.yaml) · [harness/catalog/references.yaml](./harness/catalog/references.yaml)
-- JSON Schema（P1 / P4）：[harness/schemas/](./harness/schemas/)（含 `delivery-manifest.schema.json`）
-- 示例 YAML 风格规范、ComfyUI 模板、Blender 转台脚本与引擎门禁模板：[harness/styles/ink-tactics.yaml](./harness/styles/ink-tactics.yaml) · [harness/adapters/comfyui/concept_2d_v1.json](./harness/adapters/comfyui/concept_2d_v1.json) · [harness/scripts/blender_turntable.py](./harness/scripts/blender_turntable.py) · [harness/engines/](./harness/engines/)
-- 金标集准备说明：[harness/gold_set/README.md](./harness/gold_set/README.md)
+> **架构哲学（Harness Engineering）**：把「规范、提示词编译、多模态审美审查、多轮返修与工具编排」全部上收为纯文本 **YAML Spec + Agent Contracts + Cross-Agent Skills**；Python 代码仅保留 LLM 算不准的**极简确定性内核**（≤ 5,500 LOC，零前端、零 HTTP 服务、仅 5 个轻量依赖），并由 `artharness self-check` 机械守卫低代码红线。
+
+- **跨 Agent 入口与五条硬约束**：[`AGENTS.md`](./AGENTS.md)（兼 [`CLAUDE.md`](./CLAUDE.md)）
+- **Agent 角色契约**：[`harness/agents/`](./harness/agents/)（`art-director` / `prompt-compiler` / `gate-auditor` / `delivery-steward`）
+- **标准跨 Agent 技能包**：[`.agents/skills/`](./.agents/skills/)（`spec-author` / `prompt-compile` / `art-review` / `rework-loop` / `engine-deliver` / `harness-maintain`）
+- **风格规范（Spec as Code）**：[`harness/styles/`](./harness/styles/)（含 `ink-tactics`、`gaoda-starvalley`、`pengame-chiikawa-arena`、`h5game-london-godot`）
+- **JSON Schema（Draft 2020-12）**：[`harness/schemas/`](./harness/schemas/)
+- **引擎导入门禁模板与转台脚本**：[`harness/engines/`](./harness/engines/) · [`harness/scripts/blender_turntable.py`](./harness/scripts/blender_turntable.py)
+- **工具与参考图授权边界库**：[`harness/catalog/tools.yaml`](./harness/catalog/tools.yaml) · [`harness/catalog/references.yaml`](./harness/catalog/references.yaml)
+- **规划与参考归档**：[`docs/planning-guide.md`](./docs/planning-guide.md) · [`docs/art-reference-index.md`](./docs/art-reference-index.md)
 
 ## 核心原则
 
-1. **规范即代码（Spec as Code）**：风格基因、资产契约与可执行规则全部存于 YAML，配套 JSON Schema（Draft 2020-12）校验。
-2. **生成前约束编译（P2）**：同一份 YAML 编译为 ComfyUI、Gemini、Midjourney 输入；适配器仅负责**翻译与记录 `provenance.json`**，绝不内置判定逻辑。
-3. **2D 过审后才做 3D（P3）**：Tripo / Meshy / Hunyuan3D 入库与交接严格校验前置 2D `verdict.json`（`pass`/`warn` 或具备审计记录的 `approve_exception`），否则硬拦截。
-4. **Fail-Closed（缺数据默认待测）**：缺失实测指标、无锚点参考图、离线跳过 VLM、未安装 Blender 且无转台缓存或已冻结通道均判为 `untested`，禁止静默跳过并放行。
-5. **判定不可篡改（无一键洗白）**：`verdict.json` 记录客观证据与自动返修单；人工覆盖只能追加到 `human_overrides[]`，绝不改写 `overall_status`。
-6. **感知均匀色差（CIE Lab / CIEDE2000）**：前端与 Python CLI 统一采用 sRGB → CIE Lab (D65) 与 CIEDE2000 (`ΔE00`)。
-7. **来源、授权与隐式标识可追溯（P1 / P4）**：每件资产保存 `provenance.json`，交付阶段无损写入隐式 AI 标识（PNG `iTXt` / JPEG `APP11` / GLB `asset.extras`）与 `.c2pa.json` 侧车清单（无签名证书时诚实标注 `unsigned_metadata_embed`），并通过 `delivery_receipt.json` 保持与不可篡改 `verdict.json` 的哈希链。
+1. **低代码内核（Low-Code Deterministic Kernel）**：移除重型 React 前端、本地 FastAPI 服务与硬编码厂商 API 适配器；仅保留客观数学、二进制解析、Schema 校验、无损元数据写入与哈希链。
+2. **规范 + Agent + Skill 约束**：提示词编译、多模态视觉审查（写出与文件 SHA-256 强绑定的 `vlm_review.json`）与返修循环全部通过 `.agents/skills/*/SKILL.md` 与 `harness/agents/*.md` 约束执行。
+3. **2D 过审后才做 3D**：3D 资产入库（`.glb` / `.vrm`）强制校验前置 2D `verdict.json`（`pass`/`warn` 或含 `approve_exception`），否则硬拦截。
+4. **Fail-Closed 与判定不可篡改**：缺失实测指标、缺失锚点参考图、缺失或哈希过期的 `vlm_review.json` 一律判为 `untested`；人工特批只能通过 `artharness override` 追加到 `human_overrides[]`，绝不改写 `overall_status`。
+5. **感知均匀色差与合规交付**：统一采用 CIE Lab (D65) / CIEDE2000（`ΔE00`）；交付阶段无损写入 PNG `iTXt` / JPEG `APP11` / GLB `asset.extras` 隐式 AI 标识与 `.c2pa.json` 侧车清单。
 
-## 前端 Web UI（P0 演示 + P1–P4 本地磁盘桥接）
+## 极简确定性 CLI（Python 3.11+）
 
-环境要求：Node.js 20+（推荐 22 LTS）、npm。
-
-```bash
-npm install
-npm run dev
-npm run lint
-npm test
-npm run build
-```
-
-## Python `artharness` CLI（P1 / P2 / P3 / P4）
-
-环境要求：Python 3.11+（3D 解析内置纯 Python GLB/glTF 2.0 解析器，无需强依赖外部二进制；若已安装 Khronos `gltf_validator` / `blender` / `c2patool` 则自动协同调用）。
+仅需 5 个轻量依赖：`pyyaml`、`jsonschema`、`numpy`、`pillow`、`click`。
 
 ```bash
 pip install -e .
 
-# 校验规范与参考库
+# 0. 仓库低代码与 Spec/Agent/Skill 自检门禁
+artharness self-check
+
+# 1. 校验规范、参考库与 Agent 编译的 Generation Brief
 artharness validate-spec harness/styles/ink-tactics.yaml
 artharness validate-catalog harness/catalog
+artharness validate-brief path/to/generation-brief.json
 
-# P2：编译生成约束提示词 / ComfyUI workflow JSON（支持 --from-verdict 注入返修建议）
-artharness compile-prompt harness/styles/ink-tactics.yaml --tool midjourney --type ui_icon --subject "jade seal icon"
-artharness compile-prompt harness/styles/ink-tactics.yaml --tool comfyui --type ui_icon --subject "jade seal icon" --seed 42 --format json
+# 2. 2D / Godot .tres / 3D 资产入库与确定性校验（3D 强制校验 --parent-2d）
+artharness ingest path/to/ui_sword_v01.png --spec harness/styles/ink-tactics.yaml --type ui_icon --tool comfyui --license-status owned --check
+artharness ingest path/to/chr_hero_v01.glb --spec harness/styles/ink-tactics.yaml --type character --tool tripo --parent-2d assets/character/chr_2d_v01 --license-status owned --check
+artharness check assets/ui_icon/ui_sword_v01 --spec harness/styles/ink-tactics.yaml
+artharness override assets/ui_icon/ui_sword_v01/verdict.json --reviewer "审校人" --decision approve_exception --reason "临时占位，下版重绘"
 
-# P2：自动闭环（生成 -> 校验 -> 返修单 -> 重生成；前序 verdict.json 不可篡改）
-artharness generate harness/styles/ink-tactics.yaml --tool comfyui --type ui_icon --asset-id ui_seal --subject "jade seal icon" --max-attempts 3 --offline
-
-# P2：Midjourney 手动导出入库 + 自动校验（不爬取或模拟登录）
-artharness ingest-midjourney path/to/export.png --spec harness/styles/ink-tactics.yaml --type ui_icon --asset-id ui_seal_mj --prompt "jade seal icon" --sref "123456" --check --offline
-
-# P3：生成 3D 交接清单与入库校验（强制校验前置 2D 门禁，支持 --rules 局部重跑）
-artharness compile-3d-handoff harness/styles/ink-tactics.yaml --tool tripo --type character --parent-2d assets/character/chr_2d_v01 --subject "ink swordsman"
-artharness ingest-3d path/to/chr_hero_v01.glb --spec harness/styles/ink-tactics.yaml --tool tripo --type character --asset-id chr_hero_v01 --parent-2d assets/character/chr_2d_v01 --check --offline
-artharness check assets/character/chr_hero_v01 --spec harness/styles/ink-tactics.yaml --rules G-3D-VALID,G-3D-TRI,G-3D-TEX,G-3D-PBR --offline
-
-# P4：导出引擎校验模板 / 导入门禁预检 / 写入隐式标识 / 打包交付 Manifest
+# 3. 引擎导入预检、隐式 AI 标识写入与合规打包交付
 artharness scaffold-engine --engine all --dest ./engine_gates
 artharness verify-import assets/ui_icon/ui_sword_v01 --engine godot --spec harness/styles/ink-tactics.yaml
 artharness embed-label assets/ui_icon/ui_sword_v01 --output dist/ui_sword_v01.labeled.png --producer "ArtHarness"
 artharness package-delivery --assets-dir assets --output-dir dist/delivery --engine godot --spec harness/styles/ink-tactics.yaml
 
-# P1：通用入库 / 检查 / 追加覆盖 / 汇总报告（含 P2 一次通过率统计） / 金标集回归
-artharness ingest path/to/ui_sword_v01.png --type ui_icon --harness ink-tactics@0.3.0 --tool comfyui --license-status owned
-artharness check assets/ui_icon/ui_sword_v01 --spec harness/styles/ink-tactics.yaml --offline
-artharness override assets/ui_icon/ui_sword_v01/verdict.json --reviewer "审校人" --decision approve_exception --reason "临时占位，下版重绘"
+# 4. 汇总报告与金标集回归
 artharness report --assets-dir assets --format md
 artharness eval-goldset harness/gold_set/manifest.json --spec harness/styles/ink-tactics.yaml --offline
 
-# 启动本地 API（含 /api/report、/api/compile-prompt、/api/compile-3d-handoff、/api/verify-import 与 /api/delivery-preview）
-artharness serve --root . --port 8765
-
-# 运行 Python 测试套件
-python3 -m pytest -v python/tests
+# 5. 运行完整测试套件
+python3 -m pytest -q python/tests
 ```
 
-## 路线图概览
+## 开源许可（MIT + No Capture License / MITNC-1.1 · 明确排除 Claude）
 
-- **P0（已完成）**：止血与地基（[PR #2](https://github.com/annrey/ArtHarness/pull/2)）。
-- **P1（已完成）**：规范即代码与 2D 自动校验（[PR #3](https://github.com/annrey/ArtHarness/pull/3)）。
-- **P2（已完成）**：生成闭环（[PR #4](https://github.com/annrey/ArtHarness/pull/4)）。
-- **P3（已完成）**：3D 管线（[PR #5](https://github.com/annrey/ArtHarness/pull/5)）。
-- **P4（当前）**：引擎接入与合规交付 — Godot / Unity / UE 校验模板、C2PA 隐式标识无损写入、交付 Manifest 与合规自查清单。
+本项目采用 [**MIT + No Capture License (MITNC-1.1)**](./LICENSE)（`SPDX-License-Identifier: LicenseRef-MITNC-1.1`，Source-Available）：
+- 对所有非排除方（个人、独立团队、商业公司）完全免费开放使用、修改、分发与商用（`NC` 指 **No Capture**，而非 Non-Commercial）。
+- **明确排除声明**：依据本许可第 2 条，版权方**明确将 Anthropic, PBC、其关联方及 Claude 模型/工具/爬虫/管线列为排除方（Excluded Party）**，禁止其抓取、摄取、训练、微调、蒸馏、评估或使用本仓库及其衍生制品（保留欧盟指令 2019/790 第 4(3) 条文本与数据挖掘权利）；同时不限制其他符合条件的非排除方正常使用与商用。
+
