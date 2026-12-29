@@ -1,0 +1,34 @@
+# Game Art Asset Production & Lineage Manifest Template
+# Copy to your game project (e.g. harness/manifests/milestone-01.yaml) to track 2D->3D->Engine delivery.
+
+schema_version: "1.0"
+project_id: "my-game-project"
+domain: "game"
+harness_ref: "ink-tactics@0.3.0"
+target_engine: "godot"
+
+milestone:
+  id: "m01-vertical-slice"
+  title: "Vertical Slice Core Art Pack"
+  batch_variance_max_de_std: 6.0
+
+assets:
+  - asset_id: "ui_jade_seal_v01"
+    asset_type: "ui_icon"
+    path: "assets/ui_icon/ui_jade_seal_v01"
+    tool: "comfyui"
+    license_status: "owned"
+    status: "planned"
+  - asset_id: "chr_swordsman_concept_v01"
+    asset_type: "character"
+    path: "assets/character/chr_swordsman_concept_v01"
+    tool: "comfyui"
+    license_status: "owned"
+    status: "planned"
+  - asset_id: "chr_swordsman_3d_v01"
+    asset_type: "character"
+    path: "assets/character/chr_swordsman_3d_v01"
+    parent_asset_id: "chr_swordsman_concept_v01"
+    tool: "tripo"
+    license_status: "owned"
+    status: "blocked_on_2d"
