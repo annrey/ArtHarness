@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
 from PIL import Image
 
 from artharness.cli import main
@@ -18,7 +17,6 @@ from artharness.extractors.base import ExtractorContext
 from artharness.extractors.c2pa_inspect import C2paInspectExtractor
 from artharness.extractors.gltf_validator import GltfValidatorExtractor
 from artharness.schemas import validate_delivery_manifest
-from artharness.server import create_app
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from glb_factory import build_test_glb
@@ -290,22 +288,3 @@ def test_scaffold_engine_and_p4_cli_and_server(tmp_path: Path) -> None:
     v_res = runner.invoke(main, ["verify-import", str(ok_dir), "--engine", "unity", "--format", "json"])
     assert v_res.exit_code == 0
     assert json.loads(v_res.output)["allowed"] is True
-
-    # Test FastAPI endpoints
-    client = TestClient(create_app(tmp_path))
-    r_gate = client.post(
-        "/api/verify-import",
-        json={
-            "target_path": str(ok_dir.relative_to(tmp_path)),
-            "engine": "unreal",
-        },
-    )
-    assert r_gate.status_code == 200
-    assert r_gate.json()["gate"]["allowed"] is True
-
-    r_prev = client.get("/api/delivery-preview?engine=godot")
-    assert r_prev.status_code == 200
-    preview = r_prev.json()["manifest"]
-    assert validate_delivery_manifest(preview) == []
-    assert preview["summary"]["deliverable_count"] == 1
-    assert preview["summary"]["blocked_count"] == 1

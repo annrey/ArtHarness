@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from click.testing import CliRunner
+from PIL import Image, ImageDraw
+
+from artharness.cli import main
+from artharness.engine import evaluate_asset, load_spec, sha256_file
+from artharness.governance import run_self_check
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SPEC_PATH = REPO_ROOT / "harness" / "styles" / "ink-tactics.yaml"
+
+
+def _make_ink_png(path: Path, size: int = 256) -> None:
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    pad = size // 5
+    draw.rectangle([pad, pad, size - pad, size - pad], fill=(230, 223, 208, 255))
+    img.save(path)
+
+
+def test_self_check_passes_on_repository() -> None:
+    report = run_self_check(REPO_ROOT)
+    assert report.ok, f"self-check failed: {report.errors}"
+    assert report.kernel_loc <= report.max_kernel_loc
+    assert report.specs_checked >= 4
+    assert report.agents_checked >= 4
+    assert report.skills_checked >= 6
+
+    runner = CliRunner()
+    res = runner.invoke(main, ["self-check", "--root", str(REPO_ROOT), "--format", "json"])
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.output)
+    assert data["ok"] is True
+
+
+def test_self_check_blocks_bloat_and_invalid_skill(tmp_path: Path) -> None:
+    # Copy minimal valid repo layout into tmp_path
+    shutil.copy2(REPO_ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
+    shutil.copy2(REPO_ROOT / "AGENTS.md", tmp_path / "AGENTS.md")
+    shutil.copytree(REPO_ROOT / "harness", tmp_path / "harness")
+    shutil.copytree(REPO_ROOT / ".agents", tmp_path / ".agents")
+    (tmp_path / "python" / "artharness").mkdir(parents=True)
+
+    assert run_self_check(tmp_path).ok is True
+
+    # Introduce forbidden frontend bloat + invalid skill frontmatter
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    bad_skill = tmp_path / ".agents" / "skills" / "broken-skill"
+    bad_skill.mkdir(parents=True)
+    (bad_skill / "SKILL.md").write_text("# Missing frontmatter\n", encoding="utf-8")
+
+    report = run_self_check(tmp_path)
+    assert report.ok is False
+    assert any("forbidden_bloat_path" in e for e in report.errors)
+    assert any("broken-skill" in e for e in report.errors)
+
+
+def test_hash_bound_agent_vlm_review_fail_closed(tmp_path: Path) -> None:
+    spec = load_spec(SPEC_PATH)
+    asset_dir = tmp_path / "assets" / "ui_icon" / "ui_seal_v01"
+    export_dir = asset_dir / "export"
+    export_dir.mkdir(parents=True)
+    png_path = export_dir / "ui_seal_v01.png"
+    _make_ink_png(png_path)
+
+    # 1. Missing vlm_review.json -> Fail-Closed as untested
+    v_missing = evaluate_asset(
+        png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"]
+    )
+    assert v_missing["rule_results"][0]["status"] == "untested"
+
+    # 2. Valid hash-bound vlm_review.json -> passes
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps(
+            {
+                "asset_sha256": sha256_file(png_path),
+                "harness_ref": f"{spec['id']}@{spec['version']}",
+                "reviewer_agent": "gate-auditor",
+                "must_not_violations": 0,
+                "reasons": [],
+                "pass": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    v_ok = evaluate_asset(
+        png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"]
+    )
+    assert v_ok["rule_results"][0]["status"] == "pass"
+
+    # 3. Asset modified after review -> stale sha256 Fails-Closed as untested
+    _make_ink_png(png_path, size=128)
+    v_stale = evaluate_asset(
+        png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"]
+    )
+    assert v_stale["rule_results"][0]["status"] == "untested"
+
+
+def test_validate_brief_cli(tmp_path: Path) -> None:
+    runner = CliRunner()
+    bad_brief = tmp_path / "bad.json"
+    bad_brief.write_text(json.dumps({"schema_version": "1.0"}), encoding="utf-8")
+    res_bad = runner.invoke(main, ["validate-brief", str(bad_brief)])
+    assert res_bad.exit_code == 1

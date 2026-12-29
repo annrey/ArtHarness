@@ -208,7 +208,7 @@ def test_vlm_rubric_offline_unconfigured_and_majority_vote(tmp_path: Path, monke
     res_nocreds = EXTRACTOR_REGISTRY["vlm_rubric"].extract(
         ExtractorContext(icon, None, "ui_vlm_v01", "ui_icon", {}, spec, offline=False)
     )
-    assert res_nocreds.untested_reason == "vlm_credentials_missing"
+    assert res_nocreds.untested_reason is not None and res_nocreds.untested_reason.startswith("vlm_review_missing")
 
     # Unanimous pass
     res_pass = EXTRACTOR_REGISTRY["vlm_rubric"].extract(

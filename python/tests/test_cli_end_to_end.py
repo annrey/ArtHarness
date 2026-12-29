@@ -2,12 +2,10 @@ import json
 from pathlib import Path
 
 from click.testing import CliRunner
-from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from artharness.cli import main
 from artharness.schemas import validate_provenance, validate_verdict
-from artharness.server import create_app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPEC_PATH = REPO_ROOT / "harness" / "styles" / "ink-tactics.yaml"
@@ -143,20 +141,3 @@ def test_cli_end_to_end_and_server_api(tmp_path: Path) -> None:
     assert r_gs.exit_code == 0, r_gs.output
     gs_data = json.loads(r_gs.output)
     assert gs_data["total_items"] == 2
-
-    # 8. FastAPI server endpoints
-    app = create_app(tmp_path)
-    client = TestClient(app)
-    assert client.get("/api/health").json()["ok"] is True
-    assert client.get("/api/specs").status_code == 200
-    assert client.get("/api/catalog").status_code == 200
-    assets_resp = client.get("/api/assets").json()
-    assert len(assets_resp["assets"]) == 2
-
-    post_resp = client.post(
-        "/api/assets/ui_bad_v01/override",
-        json={"reviewer": "测试审校", "decision": "confirm_reject", "reason": "色差严重偏离"},
-    )
-    assert post_resp.status_code == 200
-    assert post_resp.json()["verdict"]["overall_status"] == "fail"
-    assert len(post_resp.json()["verdict"]["human_overrides"]) == 2
