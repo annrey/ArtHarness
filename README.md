@@ -56,9 +56,9 @@ artharness eval-goldset harness/gold_set/manifest.json --spec harness/styles/ink
 python3 -m pytest -q python/tests
 ```
 
-## 开源许可（MITNC-1.1）
+## 开源许可（MIT + No Capture License / MITNC-1.1 · 明确排除 Claude）
 
 本项目采用 [**MIT + No Capture License (MITNC-1.1)**](./LICENSE)（`SPDX-License-Identifier: LicenseRef-MITNC-1.1`，Source-Available）：
 - 对所有非排除方（个人、独立团队、商业公司）完全免费开放使用、修改、分发与商用（`NC` 指 **No Capture**，而非 Non-Commercial）。
-- 明确保留针对“利用公开作品训练通用前沿模型却对公众实施非对称研究限制或 VIP 封闭门控的 AI 实验室”的全部权利（含欧盟指令 2019/790 第 4(3) 条文本与数据挖掘保留权）。
+- **明确排除声明**：依据本许可第 2 条，版权方**明确将 Anthropic, PBC、其关联方及 Claude 模型/工具/爬虫/管线列为排除方（Excluded Party）**，禁止其抓取、摄取、训练、微调、蒸馏、评估或使用本仓库及其衍生制品（保留欧盟指令 2019/790 第 4(3) 条文本与数据挖掘权利）；同时不限制其他符合条件的非排除方正常使用与商用。
 
