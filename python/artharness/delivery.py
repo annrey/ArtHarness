@@ -12,7 +12,7 @@ from .engine import sha256_file, utc_now_iso
 from .report import _discover_asset_dirs
 from .schemas import validate_delivery_manifest, validate_provenance, validate_verdict
 
-SUPPORTED_ENGINES = ("godot", "unity", "unreal")
+SUPPORTED_ENGINES = ("godot", "unity", "unreal", "threejs", "blender", "film_dcc")
 _INVALID_LICENSE_STATUSES = {"", "unknown", "observation_only"}
 _EMBEDDABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".glb", ".vrm", ".gltf"}
 
@@ -532,10 +532,11 @@ def format_delivery_checklist_md(manifest: dict[str, Any]) -> str:
 
 def scaffold_engine_templates(engine: str, dest_dir: Path) -> list[Path]:
     """Copy Godot / Unity / Unreal validation templates into dest_dir."""
+    template_engines = ("godot", "unity", "unreal")
     key = engine.strip().lower()
     if key == "all":
-        targets = list(SUPPORTED_ENGINES)
-    elif key in SUPPORTED_ENGINES:
+        targets = list(template_engines)
+    elif key in template_engines:
         targets = [key]
     else:
         raise ValueError(

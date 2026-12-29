@@ -19,7 +19,7 @@
     "schema_version": { "type": "string", "const": "1.0" },
     "manifest_id": { "type": "string", "minLength": 1 },
     "generated_at": { "type": "string", "minLength": 1 },
-    "target_engine": { "type": "string", "enum": ["godot", "unity", "unreal"] },
+    "target_engine": { "type": "string", "enum": ["godot", "unity", "unreal", "threejs", "blender", "film_dcc"] },
     "strict_mode": { "type": "boolean" },
     "harness_ref": { "type": ["string", "null"] },
     "summary": {
