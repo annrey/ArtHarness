@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..schemas import validate_vlm_review
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 REVIEW_FILENAME = "vlm_review.json"
@@ -77,6 +78,13 @@ class VlmRubricExtractor(BaseExtractor):
             return ExtractorResult(
                 untested_reason=f"vlm_review_invalid: {exc}",
                 evidence={"review_path": str(review_path)},
+            )
+
+        schema_errors = validate_vlm_review(review)
+        if schema_errors:
+            return ExtractorResult(
+                untested_reason=f"vlm_review_schema_invalid: {schema_errors[0]}",
+                evidence={"review_path": str(review_path), "schema_errors": schema_errors},
             )
 
         expected_sha = _sha256_file(ctx.asset_path)

@@ -240,3 +240,41 @@ def test_starter_templates_and_ci_workflow_valid() -> None:
     assert (REPO_ROOT / "harness" / "templates" / "film-shot-manifest.yaml").exists()
     assert (REPO_ROOT / "harness" / "templates" / "game-asset-manifest.yaml").exists()
     assert (REPO_ROOT / ".github" / "workflows" / "harness-gate.yml").exists()
+
+
+def test_vlm_review_schema_enforcement_and_rework_actions(tmp_path: Path) -> None:
+    spec = load_spec(SPEC_PATH)
+    asset_dir = tmp_path / "assets" / "ui_icon" / "ui_rework_v01"
+    export_dir = asset_dir / "export"
+    export_dir.mkdir(parents=True)
+    png_path = export_dir / "ui_rework_v01.png"
+    _make_ink_png(png_path)
+    sha = sha256_file(png_path)
+
+    # 1. Schema-invalid vlm_review.json (missing required 'pass' & 'reasons') -> Fail-Closed untested
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps({"asset_sha256": sha, "harness_ref": f"{spec['id']}@{spec['version']}", "reviewer_agent": "gate-auditor", "must_not_violations": 0}),
+        encoding="utf-8",
+    )
+    v_invalid = evaluate_asset(png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"])
+    assert v_invalid["rule_results"][0]["status"] == "untested"
+
+    # 2. Valid failing 4D vlm_review.json -> rework_actions propagate into rework_ticket
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps({
+            "asset_sha256": sha,
+            "harness_ref": f"{spec['id']}@{spec['version']}",
+            "reviewer_agent": "gate-auditor",
+            "must_not_violations": 1,
+            "overall_style_score": 2.5,
+            "reasons": ["harsh neon rim"],
+            "rework_actions": ["replace neon rim with warm rice paper edge #E6DFD0"],
+            "pass": False,
+        }),
+        encoding="utf-8",
+    )
+    v_fail = evaluate_asset(png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"])
+    assert v_fail["overall_status"] == "fail"
+    ticket = v_fail["rework_ticket"]
+    assert any("replace neon rim" in s for s in ticket["suggestions"])
+    assert "replace neon rim with warm rice paper edge #E6DFD0" in ticket["prompt_adjustments"]
