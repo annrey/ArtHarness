@@ -225,3 +225,18 @@ def test_film_spec_and_dcc_delivery_end_to_end(tmp_path: Path) -> None:
     assert manifest["target_engine"] == "film_dcc"
     assert manifest["summary"]["deliverable_count"] == 1
     assert manifest["summary"]["blocked_count"] == 0
+
+
+def test_starter_templates_and_ci_workflow_valid() -> None:
+    from artharness.schemas import validate_against_schema
+
+    starter = load_spec(REPO_ROOT / "harness" / "templates" / "style-spec-starter.yaml")
+    assert starter["domain"] == "cross_media"
+
+    vlm_example = json.loads(
+        (REPO_ROOT / "harness" / "templates" / "vlm-review-example.json").read_text(encoding="utf-8")
+    )
+    assert validate_against_schema("harness/schemas/vlm-review.schema.json", vlm_example) == []
+    assert (REPO_ROOT / "harness" / "templates" / "film-shot-manifest.yaml").exists()
+    assert (REPO_ROOT / "harness" / "templates" / "game-asset-manifest.yaml").exists()
+    assert (REPO_ROOT / ".github" / "workflows" / "harness-gate.yml").exists()

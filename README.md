@@ -4,12 +4,13 @@
 
 > **架构哲学（Harness Engineering）**：把「风格规范、影视色彩管线、镜头/资产台账、提示词编译、四维审美审查与多轮返修」全部上收为纯文本 **YAML Spec + Agent Contracts + Cross-Agent Skills**；Python 代码仅保留 LLM 算不准的**极简确定性内核**（≤ 5,500 LOC，零前端、零 HTTP 服务、仅 5 个轻量依赖），并由 `artharness self-check` 机械守卫低代码红线。
 
+- **框架蓝图与 5 分钟接入清单**：[`docs/framework-blueprint.md`](./docs/framework-blueprint.md)
 - **跨 Agent 入口与五条硬约束**：[`AGENTS.md`](./AGENTS.md)（兼 [`CLAUDE.md`](./CLAUDE.md)）
 - **Agent 角色契约**：[`harness/agents/`](./harness/agents/)（`art-director` / `lookdev-supervisor` / `prompt-compiler` / `gate-auditor` / `delivery-steward`）
 - **标准跨 Agent 技能包**：[`.agents/skills/`](./.agents/skills/)（`spec-author` / `asset-manage` / `prompt-compile` / `art-review` / `rework-loop` / `engine-deliver` / `harness-maintain`）
 - **风格规范（Spec as Code）**：[`harness/styles/`](./harness/styles/)（影视 `noir-rain-film`；游戏 `ink-tactics`、`gaoda-starvalley`、`pengame-chiikawa-arena`、`h5game-london-godot`）
-- **影视场次/镜头资产清单模板**：[`harness/templates/film-shot-manifest.yaml`](./harness/templates/film-shot-manifest.yaml)
-- **JSON Schema（Draft 2020-12）**：[`harness/schemas/`](./harness/schemas/)（含 `vlm-review.schema.json`）
+- **开箱即用模板**：[`harness/templates/`](./harness/templates/)（`style-spec-starter.yaml`、`film-shot-manifest.yaml`、`game-asset-manifest.yaml`、`vlm-review-example.json`）
+- **JSON Schema 与 CI 门禁**：[`harness/schemas/`](./harness/schemas/)（含 `vlm-review.schema.json`） · [`.github/workflows/harness-gate.yml`](./.github/workflows/harness-gate.yml)
 - **引擎与 DCC 交付目标**：`godot`、`unity`、`unreal`、`threejs`、`blender`、`film_dcc`（[`harness/engines/`](./harness/engines/) · [`harness/scripts/blender_turntable.py`](./harness/scripts/blender_turntable.py)）
 - **工具与参考图授权边界库**：[`harness/catalog/tools.yaml`](./harness/catalog/tools.yaml) · [`harness/catalog/references.yaml`](./harness/catalog/references.yaml)
 - **规划与参考归档**：[`docs/planning-guide.md`](./docs/planning-guide.md) · [`docs/art-reference-index.md`](./docs/art-reference-index.md)
