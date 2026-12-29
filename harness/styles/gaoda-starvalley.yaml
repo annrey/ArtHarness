@@ -111,6 +111,14 @@ rules:
     threshold: 18.0
     severity: "fail"
     rationale: "确保 2D 绘本全景、徽章与 UI 图主色系贴合 artStyle.ts 色板"
+  - id: "G-2D-PALETTE-RATIO"
+    applies_to: ["banner", "crest", "ui_art", "character"]
+    extractor: "color_palette_lab"
+    metric: "max_role_proportion_drift"
+    op: "<="
+    threshold: 0.35
+    severity: "warn"
+    rationale: "约束 60/30/10 主次色与点缀色面积秩序，防止点缀色喧宾夺主"
   - id: "G-2D-LUM"
     applies_to: ["banner", "crest", "ui_art", "character"]
     extractor: "luminance_histogram"

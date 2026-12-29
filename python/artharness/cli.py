@@ -293,6 +293,9 @@ def cmd_check(
         verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     click.echo(f"[{verdict['overall_status'].upper()}] {verdict['asset_id']} ({verdict['asset_type']}) against {verdict['harness_ref']}")
+    if not verdict["rule_results"]:
+        valid_types = sorted(spec.get("asset_contracts", {}).keys())
+        click.echo(f"  [HINT] No rules matched asset_type='{verdict['asset_type']}'. Valid types in spec: {', '.join(valid_types)}")
     for r in verdict["rule_results"]:
         click.echo(f"  - {r['rule_id']} ({r['severity']}): {r['status']} [actual={r['actual_value']} expected={r['expected']}]")
     if verdict["overall_status"] == "fail":

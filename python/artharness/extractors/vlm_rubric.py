@@ -109,8 +109,11 @@ class VlmRubricExtractor(BaseExtractor):
 
         violations = int(review["must_not_violations"])
         reasons = [str(r) for r in review.get("reasons", [])]
+        metrics: dict[str, Any] = {"must_not_violations": violations}
+        if isinstance(review.get("overall_style_score"), (int, float)):
+            metrics["overall_style_score"] = round(float(review["overall_style_score"]), 2)
         return ExtractorResult(
-            metrics={"must_not_violations": violations},
+            metrics=metrics,
             evidence={
                 "source": "agent_vlm_review",
                 "review_path": str(review_path),
@@ -118,6 +121,8 @@ class VlmRubricExtractor(BaseExtractor):
                 "asset_sha256": expected_sha,
                 "must_not_violations": violations,
                 "reasons": reasons,
+                "dimensions": review.get("dimensions", {}),
+                "rework_actions": [str(a) for a in review.get("rework_actions", [])],
                 "pass": bool(review.get("pass", violations == 0)),
             },
         )

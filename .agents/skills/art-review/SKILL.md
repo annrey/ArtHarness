@@ -17,17 +17,30 @@ description: Ingest a 2D/3D/Godot-material art asset, perform multimodal visual 
      ```bash
      artharness ingest <model.glb> --spec harness/styles/<project>.yaml --type <asset_type> --asset-id <id> --tool <tool> --parent-2d assets/<type>/<parent_2d_id> --license-status <status>
      ```
-2. **多模态视觉审查（针对含 `vlm_rubric` 规则的 2D 资产）**：
+2. **多模态四维视觉审查（针对含 `vlm_rubric` 规则的 2D 资产）**：
    - 读取 `harness/styles/<project>.yaml` 的 `style_dna.directives`（`must` / `must_not`）与所有 `usage == "style_anchor"` 参考图（严禁混入 `observation_only`）。
-   - 直接查看候选图（`assets/<type>/<id>/export/<file>`）与锚点图，客观逐条核对是否存在 `must_not` 违规。
+   - 直接查看候选图（`assets/<type>/<id>/export/<file>`）与锚点图，按 [`harness/schemas/vlm-review.schema.json`](../../../harness/schemas/vlm-review.schema.json) 对以下 4 个维度逐项打分（1–5 分）：
+     1. `linework_brush`：线稿粗细、笔触质感与表面渲染腔调是否贴合锚点；
+     2. `shape_proportion`：形体语言、剪影张力与头身/结构比例是否一致；
+     3. `lighting_mood`：主光方向、色温、明暗层级与情绪氛围是否一致；
+     4. `forbidden_motifs`：是否出现 `must_not` 禁忌元素（5 分 = 零违规）。
    - 计算候选文件的精确 SHA-256（与 `provenance.json` 中 `file_sha256` 一致），写出 `assets/<type>/<id>/vlm_review.json`：
      ```json
      {
        "asset_sha256": "<exact sha256 of exported asset file>",
        "harness_ref": "<spec.id>@<spec.version>",
        "reviewer_agent": "gate-auditor",
+       "style_anchors_used": ["anchor_id_1"],
        "must_not_violations": 0,
+       "overall_style_score": 4.5,
+       "dimensions": {
+         "linework_brush": { "score": 5, "notes": "笔触与锚点一致" },
+         "shape_proportion": { "score": 4, "notes": "主体剪影清晰" },
+         "lighting_mood": { "score": 4, "notes": "暖光漫反射自然" },
+         "forbidden_motifs": { "score": 5, "notes": "无霓虹/死黑违规" }
+       },
        "reasons": [],
+       "rework_actions": [],
        "pass": true
      }
      ```

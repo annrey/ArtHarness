@@ -107,3 +107,51 @@ def test_validate_brief_cli(tmp_path: Path) -> None:
     bad_brief.write_text(json.dumps({"schema_version": "1.0"}), encoding="utf-8")
     res_bad = runner.invoke(main, ["validate-brief", str(bad_brief)])
     assert res_bad.exit_code == 1
+
+
+def test_palette_role_ratio_and_unknown_type_hint_and_mitnc(tmp_path: Path) -> None:
+    # 1. MITNC-1.1 LICENSE present
+    lic = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "SPDX-License-Identifier: LicenseRef-MITNC-1.1" in lic
+    assert "MIT + No Capture License (MITNC-1.1)" in lic
+
+    # 2. All-accent image has ~0 CIEDE2000 but high 60/30/10 role proportion drift
+    spec = load_spec(SPEC_PATH)
+    accent_png = tmp_path / "all_accent.png"
+    img = Image.new("RGBA", (128, 128), (184, 59, 42, 255))  # cinnabar accent (#B83B2A)
+    img.save(accent_png)
+    vrd = evaluate_asset(
+        accent_png, spec, asset_type="ui_icon", offline=True, only_rules=["G-2D-PALETTE", "G-2D-PALETTE-RATIO"]
+    )
+    by_id = {r["rule_id"]: r for r in vrd["rule_results"]}
+    assert by_id["G-2D-PALETTE"]["status"] == "pass"
+    assert by_id["G-2D-PALETTE-RATIO"]["status"] == "warn"
+    assert by_id["G-2D-PALETTE-RATIO"]["actual_value"] > 0.35
+
+    # 3. Unknown --type emits helpful valid types hint
+    runner = CliRunner()
+    res = runner.invoke(main, ["check", str(accent_png), "--spec", str(SPEC_PATH), "--type", "nonexistent_type", "--no-write-verdict"])
+    assert "Valid types in spec:" in res.output
+    assert "ui_icon" in res.output
+
+    # 4. 4D vlm_review.json schema validates cleanly
+    from artharness.schemas import validate_against_schema
+
+    review_4d = {
+        "asset_sha256": sha256_file(accent_png),
+        "harness_ref": f"{spec['id']}@{spec['version']}",
+        "reviewer_agent": "gate-auditor",
+        "style_anchors_used": ["anchor_01"],
+        "must_not_violations": 0,
+        "overall_style_score": 4.5,
+        "dimensions": {
+            "linework_brush": {"score": 5, "notes": "clean ink strokes"},
+            "shape_proportion": {"score": 4, "notes": "readable silhouette"},
+            "lighting_mood": {"score": 4, "notes": "warm flat paper lighting"},
+            "forbidden_motifs": {"score": 5, "notes": "no neon or photorealism"},
+        },
+        "reasons": [],
+        "rework_actions": [],
+        "pass": True,
+    }
+    assert validate_against_schema("harness/schemas/vlm-review.schema.json", review_4d) == []

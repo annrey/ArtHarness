@@ -37,6 +37,7 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
 
     by_tool_raw: dict[str, dict[str, int]] = {}
     by_batch_raw: dict[str, list[dict[str, Any]]] = {}
+    metric_series: dict[str, list[float]] = {}
 
     for adir in asset_dirs:
         prov_path = adir / "provenance.json"
@@ -50,11 +51,7 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         batch_id = gen.get("batch_id")
         attempt_index = gen.get("attempt_index")
         parent_asset_id = (prov or {}).get("parent_asset_id")
-
-        is_first_pass = (
-            attempt_index == 1
-            or (attempt_index is None and parent_asset_id is None)
-        )
+        is_first_pass = attempt_index == 1 or (attempt_index is None and parent_asset_id is None)
 
         if prov is not None:
             with_provenance += 1
@@ -64,15 +61,16 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
             for rr in vrd.get("rule_results", []):
                 if rr["status"] in ("fail", "warn"):
                     rule_fail_counts[rr["rule_id"]] += 1
-                extractor_durations.setdefault(rr["extractor"], []).append(
-                    float(rr.get("duration_ms", 0.0))
-                )
+                extractor_durations.setdefault(rr["extractor"], []).append(float(rr.get("duration_ms", 0.0)))
+                val = rr.get("actual_value")
+                if isinstance(val, (int, float)) and not isinstance(val, bool) and rr.get("metric") in (
+                    "median_ciede2000_to_palette", "clipped_black_ratio", "foreground_fill_ratio"
+                ):
+                    metric_series.setdefault(str(rr["metric"]), []).append(float(val))
         else:
             status_counts["untested"] += 1
 
-        tool_bucket = by_tool_raw.setdefault(
-            tool, {"total": 0, "first_pass_total": 0, "first_pass_passed": 0}
-        )
+        tool_bucket = by_tool_raw.setdefault(tool, {"total": 0, "first_pass_total": 0, "first_pass_passed": 0})
         tool_bucket["total"] += 1
         if is_first_pass:
             first_pass_total += 1
@@ -86,79 +84,52 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
 
         if batch_id:
             by_batch_raw.setdefault(str(batch_id), []).append(
-                {
-                    "attempt_index": attempt_index if attempt_index is not None else 1,
-                    "overall_status": overall_status,
-                }
+                {"attempt_index": attempt_index if attempt_index is not None else 1, "overall_status": overall_status}
             )
 
-        rows.append(
-            {
-                "asset_id": (vrd or prov or {}).get("asset_id", adir.name),
-                "asset_type": (vrd or prov or {}).get("asset_type", "unknown"),
-                "harness_ref": (vrd or prov or {}).get("harness_ref", ""),
-                "tool": tool,
-                "batch_id": batch_id,
-                "attempt_index": attempt_index,
-                "overall_status": overall_status,
-                "has_provenance": prov is not None,
-                "override_count": len(vrd.get("human_overrides", [])) if vrd else 0,
-            }
-        )
+        rows.append({
+            "asset_id": (vrd or prov or {}).get("asset_id", adir.name),
+            "asset_type": (vrd or prov or {}).get("asset_type", "unknown"),
+            "harness_ref": (vrd or prov or {}).get("harness_ref", ""),
+            "tool": tool, "batch_id": batch_id, "attempt_index": attempt_index,
+            "overall_status": overall_status, "has_provenance": prov is not None,
+            "override_count": len(vrd.get("human_overrides", [])) if vrd else 0,
+        })
 
     total = len(asset_dirs)
     coverage = round((with_provenance / total) * 100.0, 1) if total > 0 else 0.0
-    mean_durations = {
-        k: round(sum(v) / len(v), 2) for k, v in sorted(extractor_durations.items()) if v
-    }
-
+    mean_durations = {k: round(sum(v) / len(v), 2) for k, v in sorted(extractor_durations.items()) if v}
     first_pass_stats = {
-        "total_first_pass": first_pass_total,
-        "passed_first_pass": first_pass_passed,
+        "total_first_pass": first_pass_total, "passed_first_pass": first_pass_passed,
         "passed_or_warn_first_pass": first_pass_passed_or_warn,
-        "first_pass_rate_pct": round((first_pass_passed / first_pass_total) * 100.0, 1)
-        if first_pass_total > 0
-        else 0.0,
-        "first_pass_or_warn_rate_pct": round(
-            (first_pass_passed_or_warn / first_pass_total) * 100.0, 1
-        )
-        if first_pass_total > 0
-        else 0.0,
+        "first_pass_rate_pct": round((first_pass_passed / first_pass_total) * 100.0, 1) if first_pass_total > 0 else 0.0,
+        "first_pass_or_warn_rate_pct": round((first_pass_passed_or_warn / first_pass_total) * 100.0, 1) if first_pass_total > 0 else 0.0,
     }
-
     by_tool = {
-        t: {
-            **stats,
-            "first_pass_rate_pct": round(
-                (stats["first_pass_passed"] / stats["first_pass_total"]) * 100.0, 1
-            )
-            if stats["first_pass_total"] > 0
-            else 0.0,
-        }
+        t: {**stats, "first_pass_rate_pct": round((stats["first_pass_passed"] / stats["first_pass_total"]) * 100.0, 1) if stats["first_pass_total"] > 0 else 0.0}
         for t, stats in sorted(by_tool_raw.items())
     }
-
-    by_batch: dict[str, dict[str, Any]] = {}
-    for bid, entries in sorted(by_batch_raw.items()):
-        ordered = sorted(entries, key=lambda e: int(e["attempt_index"]))
-        by_batch[bid] = {
-            "attempts": len(ordered),
+    by_batch = {
+        bid: {
+            "attempts": len(ordered := sorted(entries, key=lambda e: int(e["attempt_index"]))),
             "first_pass_succeeded": ordered[0]["overall_status"] == "pass",
             "final_status": ordered[-1]["overall_status"],
         }
+        for bid, entries in sorted(by_batch_raw.items())
+    }
+    batch_consistency: dict[str, Any] = {}
+    for m_name, vals in sorted(metric_series.items()):
+        avg = sum(vals) / len(vals)
+        std = (sum((x - avg) ** 2 for x in vals) / len(vals)) ** 0.5
+        batch_consistency[m_name] = {"count": len(vals), "mean": round(avg, 3), "std": round(std, 3), "spread": round(max(vals) - min(vals), 3)}
+    batch_consistency["high_style_variance"] = bool(batch_consistency.get("median_ciede2000_to_palette", {}).get("std", 0.0) > 6.0)
 
     return {
-        "total_assets": total,
-        "with_provenance": with_provenance,
-        "with_verdict": with_verdict,
-        "provenance_coverage_pct": coverage,
-        "status_counts": dict(status_counts),
-        "top_issue_rules": rule_fail_counts.most_common(10),
-        "mean_extractor_ms": mean_durations,
-        "first_pass_stats": first_pass_stats,
-        "by_tool": by_tool,
-        "by_batch": by_batch,
-        "assets": rows,
+        "total_assets": total, "with_provenance": with_provenance, "with_verdict": with_verdict,
+        "provenance_coverage_pct": coverage, "status_counts": dict(status_counts),
+        "top_issue_rules": rule_fail_counts.most_common(10), "mean_extractor_ms": mean_durations,
+        "first_pass_stats": first_pass_stats, "by_tool": by_tool, "by_batch": by_batch,
+        "batch_consistency": batch_consistency, "assets": rows,
     }
 
 
@@ -169,21 +140,16 @@ def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
     fps = summary["first_pass_stats"]
     if fmt == "html":
         rows_html = "\n".join(
-            f"<tr><td>{html.escape(r['asset_id'])}</td>"
-            f"<td>{html.escape(r['asset_type'])}</td>"
-            f"<td>{html.escape(r.get('tool', 'unknown'))}</td>"
-            f"<td>{html.escape(r['harness_ref'])}</td>"
-            f"<td>{html.escape(r['overall_status'])}</td>"
-            f"<td>{'yes' if r['has_provenance'] else 'no'}</td>"
+            f"<tr><td>{html.escape(r['asset_id'])}</td><td>{html.escape(r['asset_type'])}</td>"
+            f"<td>{html.escape(r.get('tool', 'unknown'))}</td><td>{html.escape(r['harness_ref'])}</td>"
+            f"<td>{html.escape(r['overall_status'])}</td><td>{'yes' if r['has_provenance'] else 'no'}</td>"
             f"<td>{r['override_count']}</td></tr>"
             for r in summary["assets"]
         )
         return (
-            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
-            "<title>ArtHarness Report</title>"
+            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>ArtHarness Report</title>"
             "<body style='font-family:system-ui;background:#0a0a0b;color:#f4f1ea;padding:24px'>"
-            f"<h1>ArtHarness 资产门禁报告</h1>"
-            f"<p>总资产：{summary['total_assets']} · 溯源覆盖率：{summary['provenance_coverage_pct']}% · "
+            f"<h1>ArtHarness 资产门禁报告</h1><p>总资产：{summary['total_assets']} · 溯源覆盖率：{summary['provenance_coverage_pct']}% · "
             f"一次通过率：{fps['first_pass_rate_pct']}%（{fps['passed_first_pass']} / {fps['total_first_pass']}） · "
             f"状态分布：{html.escape(json.dumps(summary['status_counts'], ensure_ascii=False))}</p>"
             "<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;border-color:#26252b'>"
@@ -192,16 +158,19 @@ def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
         )
 
     lines = [
-        "# ArtHarness 资产门禁报告",
-        "",
+        "# ArtHarness 资产门禁报告", "",
         f"- **总资产数**：{summary['total_assets']}",
         f"- **溯源覆盖率**：{summary['provenance_coverage_pct']}%（{summary['with_provenance']} / {summary['total_assets']}）",
         f"- **一次通过率（P2）**：{fps['first_pass_rate_pct']}%（{fps['passed_first_pass']} / {fps['total_first_pass']}，含 warn：{fps['first_pass_or_warn_rate_pct']}%）",
         f"- **状态分布**：{json.dumps(summary['status_counts'], ensure_ascii=False)}",
-        "",
-        "## 分工具统计",
-        "",
+        "", "## 批次横向一致性", "",
     ]
+    bc = summary.get("batch_consistency", {})
+    for k, v in bc.items():
+        if isinstance(v, dict):
+            lines.append(f"- `{k}`：n={v['count']}, mean={v['mean']}, std={v['std']}, spread={v['spread']}")
+    lines.append(f"- **风格离散告警**：{'⚠️ high_style_variance' if bc.get('high_style_variance') else '正常'}")
+    lines.extend(["", "## 分工具统计", ""])
     if summary["by_tool"]:
         for tool_name, stats in summary["by_tool"].items():
             lines.append(

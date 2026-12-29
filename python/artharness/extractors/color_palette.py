@@ -111,28 +111,23 @@ class ColorPaletteLabExtractor(BaseExtractor):
             swatch_coverage[sw_i] += weights[cluster_i]
 
         drifts: list[float] = []
+        role_measured: dict[str, float] = {}
+        role_target: dict[str, float] = {}
         swatch_breakdown: list[dict] = []
         for idx, sw in enumerate(swatches):
             measured = float(swatch_coverage[idx])
+            role = str(sw.get("role", "unspecified"))
+            role_measured[role] = role_measured.get(role, 0.0) + measured
             target = sw.get("target_proportion")
             if isinstance(target, (int, float)):
                 drifts.append(abs(measured - float(target)))
-            swatch_breakdown.append(
-                {
-                    "name": sw["name"],
-                    "hex": sw["hex"],
-                    "measured_proportion": round(measured, 3),
-                    "target_proportion": target,
-                }
-            )
+                role_target[role] = role_target.get(role, 0.0) + float(target)
+            swatch_breakdown.append({"name": sw["name"], "hex": sw["hex"], "role": role, "measured_proportion": round(measured, 3), "target_proportion": target})
 
+        role_drifts = [abs(role_measured.get(r, 0.0) - t) for r, t in role_target.items()]
+        role_coverage = {r: {"measured": round(role_measured.get(r, 0.0), 3), "target": round(t, 3)} for r, t in role_target.items()}
         clusters_evidence = [
-            {
-                "lab": [round(float(v), 2) for v in centers[i]],
-                "proportion": round(float(weights[i]), 3),
-                "nearest_swatch": swatch_names[int(nearest_idx[i])],
-                "ciede2000": round(float(min_dists[i]), 2),
-            }
+            {"lab": [round(float(v), 2) for v in centers[i]], "proportion": round(float(weights[i]), 3), "nearest_swatch": swatch_names[int(nearest_idx[i])], "ciede2000": round(float(min_dists[i]), 2)}
             for i in np.argsort(-weights)
         ]
 
@@ -141,10 +136,7 @@ class ColorPaletteLabExtractor(BaseExtractor):
             "mean_ciede2000_to_palette": round(mean_de, 2),
             "p90_ciede2000_to_palette": round(p90_de, 2),
             "max_swatch_proportion_drift": round(max(drifts), 3) if drifts else None,
+            "max_role_proportion_drift": round(max(role_drifts), 3) if role_drifts else None,
         }
-        evidence = {
-            "cluster_count": int(centers.shape[0]),
-            "clusters": clusters_evidence,
-            "swatch_coverage": swatch_breakdown,
-        }
+        evidence = {"cluster_count": int(centers.shape[0]), "clusters": clusters_evidence, "swatch_coverage": swatch_breakdown, "role_coverage": role_coverage}
         return ExtractorResult(metrics=metrics, evidence=evidence)
