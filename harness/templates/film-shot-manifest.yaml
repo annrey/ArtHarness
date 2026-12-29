@@ -1,0 +1,45 @@
+# Film / TV / Animation Sequence & Shot Art Asset Manifest Template
+# Copy to your project (e.g. harness/manifests/sq01-manifest.yaml) and track asset lineage.
+
+schema_version: "1.0"
+project_id: "noir-rain-pilot"
+domain: "film"
+harness_ref: "noir-rain-film@0.1.0"
+color_pipeline:
+  working_space: "ACEScg"
+  display_transform: "ACES 1.3 Rec.709"
+  lut_reference: "show_noir_rain_v01.cube"
+
+sequence:
+  id: "sq01"
+  title: "Rainy Alley Arrival"
+  target_aspect_ratio: "2.39:1"
+  target_fps: 24
+  mood_summary: "Low-key wet slate shadows with isolated sodium-vapor amber practicals"
+
+shots:
+  - shot_id: "sq01_sh010"
+    beat: "Wide establishing shot of wet alley under flickering sodium lamp"
+    assets:
+      - asset_id: "sq01_sh010_sb_v01"
+        asset_type: "storyboard_panel"
+        path: "assets/storyboard_panel/sq01_sh010_sb_v01"
+        status: "planned"
+      - asset_id: "sq01_sh010_kf_v01"
+        asset_type: "concept_keyframe"
+        path: "assets/concept_keyframe/sq01_sh010_kf_v01"
+        parent_asset_id: "sq01_sh010_sb_v01"
+        status: "planned"
+      - asset_id: "env_rain_alley_matte_v01"
+        asset_type: "environment_matte"
+        path: "assets/environment_matte/env_rain_alley_matte_v01"
+        parent_asset_id: "sq01_sh010_kf_v01"
+        status: "planned"
+  - shot_id: "sq01_sh020"
+    beat: "Medium close-up of detective stepping into amber puddle reflection"
+    assets:
+      - asset_id: "chr_detective_lookdev_v01"
+        asset_type: "character_lookdev"
+        path: "assets/character_lookdev/chr_detective_lookdev_v01"
+        parent_asset_id: "sq01_sh010_kf_v01"
+        status: "planned"
