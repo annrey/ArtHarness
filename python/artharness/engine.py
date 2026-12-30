@@ -109,11 +109,15 @@ def _build_rework_ticket(
             )
         elif ext == "vlm_rubric":
             reasons = "; ".join(r.get("evidence", {}).get("reasons", []))
+            actions = [str(a) for a in r.get("evidence", {}).get("rework_actions", []) if str(a).strip()]
             suggestions.append(
                 f"[{r['rule_id']}] 视觉规则审查未通过：{reasons or r['actual_value']}。"
             )
+            for act in actions:
+                suggestions.append(f"[{r['rule_id']}] 返修指令：{act}")
             if reasons:
                 prompt_adjustments.append(f"avoid violations: {reasons}")
+            prompt_adjustments.extend(actions)
         elif ext == "gltf_validator":
             errs = "; ".join(r.get("evidence", {}).get("errors", [])[:3])
             suggestions.append(

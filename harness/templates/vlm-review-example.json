@@ -1,0 +1,29 @@
+{
+  "asset_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "harness_ref": "noir-rain-film@0.1.0",
+  "reviewer_agent": "lookdev-supervisor",
+  "style_anchors_used": ["anchor_alley_kf_01"],
+  "must_not_violations": 0,
+  "overall_style_score": 4.5,
+  "dimensions": {
+    "linework_brush": {
+      "score": 5,
+      "notes": "Painterly cinematic edge treatment matches anchor reference."
+    },
+    "shape_proportion": {
+      "score": 4,
+      "notes": "Clear foreground silhouette with layered rainy alley depth."
+    },
+    "lighting_mood": {
+      "score": 4,
+      "notes": "Motivated sodium-vapor practical light with preserved slate shadow detail."
+    },
+    "forbidden_motifs": {
+      "score": 5,
+      "notes": "Zero cyberpunk magenta neon, cel outlines, or watermark artifacts."
+    }
+  },
+  "reasons": [],
+  "rework_actions": [],
+  "pass": true
+}

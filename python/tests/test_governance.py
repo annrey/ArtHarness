@@ -155,3 +155,126 @@ def test_palette_role_ratio_and_unknown_type_hint_and_mitnc(tmp_path: Path) -> N
         "pass": True,
     }
     assert validate_against_schema("harness/schemas/vlm-review.schema.json", review_4d) == []
+
+
+def test_film_spec_and_dcc_delivery_end_to_end(tmp_path: Path) -> None:
+    film_spec_path = REPO_ROOT / "harness" / "styles" / "noir-rain-film.yaml"
+    spec = load_spec(film_spec_path)
+    assert spec["domain"] == "film"
+    assert spec["color_pipeline"]["working_space"] == "ACEScg"
+
+    # Create a 2.39:1 film concept keyframe matching the noir-rain palette (slate + asphalt + amber)
+    kf_src = tmp_path / "sq01_sh010_kf_v01.png"
+    img = Image.new("RGB", (256, 108), (27, 38, 48))  # Wet Slate Shadow #1B2630
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 64, 256, 108], fill=(88, 98, 107))  # Asphalt Midtone #58626B
+    draw.ellipse([180, 14, 212, 46], fill=(217, 138, 54))  # Sodium Streetlamp Amber #D98A36
+    img.save(kf_src)
+
+    runner = CliRunner()
+    r_ing = runner.invoke(
+        main,
+        [
+            "ingest", str(kf_src),
+            "--spec", str(film_spec_path),
+            "--type", "concept_keyframe",
+            "--asset-id", "sq01_sh010_kf_v01",
+            "--tool", "comfyui",
+            "--license-status", "owned",
+            "--root", str(tmp_path),
+        ],
+    )
+    assert r_ing.exit_code == 0, r_ing.output
+
+    asset_dir = tmp_path / "assets" / "concept_keyframe" / "sq01_sh010_kf_v01"
+    exported = asset_dir / "export" / "sq01_sh010_kf_v01.png"
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps({
+            "asset_sha256": sha256_file(exported),
+            "harness_ref": "noir-rain-film@0.1.0",
+            "reviewer_agent": "lookdev-supervisor",
+            "must_not_violations": 0,
+            "overall_style_score": 4.75,
+            "dimensions": {
+                "linework_brush": {"score": 5, "notes": "painterly cinematic texture"},
+                "shape_proportion": {"score": 5, "notes": "clean 2.39:1 framing"},
+                "lighting_mood": {"score": 4, "notes": "motivated sodium practical"},
+                "forbidden_motifs": {"score": 5, "notes": "no neon or watermark"},
+            },
+            "reasons": [],
+            "rework_actions": [],
+            "pass": True,
+        }),
+        encoding="utf-8",
+    )
+
+    r_chk = runner.invoke(main, ["check", str(asset_dir), "--spec", str(film_spec_path)])
+    assert r_chk.exit_code == 0, r_chk.output
+
+    r_imp = runner.invoke(main, ["verify-import", str(asset_dir), "--engine", "film_dcc", "--spec", str(film_spec_path), "--format", "json"])
+    assert r_imp.exit_code == 0, r_imp.output
+    assert json.loads(r_imp.output)["allowed"] is True
+
+    out_dir = tmp_path / "dist" / "film_delivery"
+    r_pkg = runner.invoke(
+        main,
+        ["package-delivery", "--assets-dir", str(tmp_path / "assets"), "--output-dir", str(out_dir), "--engine", "film_dcc", "--spec", str(film_spec_path)],
+    )
+    assert r_pkg.exit_code == 0, r_pkg.output
+    manifest = json.loads((out_dir / "delivery-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["target_engine"] == "film_dcc"
+    assert manifest["summary"]["deliverable_count"] == 1
+    assert manifest["summary"]["blocked_count"] == 0
+
+
+def test_starter_templates_and_ci_workflow_valid() -> None:
+    from artharness.schemas import validate_against_schema
+
+    starter = load_spec(REPO_ROOT / "harness" / "templates" / "style-spec-starter.yaml")
+    assert starter["domain"] == "cross_media"
+
+    vlm_example = json.loads(
+        (REPO_ROOT / "harness" / "templates" / "vlm-review-example.json").read_text(encoding="utf-8")
+    )
+    assert validate_against_schema("harness/schemas/vlm-review.schema.json", vlm_example) == []
+    assert (REPO_ROOT / "harness" / "templates" / "film-shot-manifest.yaml").exists()
+    assert (REPO_ROOT / "harness" / "templates" / "game-asset-manifest.yaml").exists()
+    assert (REPO_ROOT / ".github" / "workflows" / "harness-gate.yml").exists()
+
+
+def test_vlm_review_schema_enforcement_and_rework_actions(tmp_path: Path) -> None:
+    spec = load_spec(SPEC_PATH)
+    asset_dir = tmp_path / "assets" / "ui_icon" / "ui_rework_v01"
+    export_dir = asset_dir / "export"
+    export_dir.mkdir(parents=True)
+    png_path = export_dir / "ui_rework_v01.png"
+    _make_ink_png(png_path)
+    sha = sha256_file(png_path)
+
+    # 1. Schema-invalid vlm_review.json (missing required 'pass' & 'reasons') -> Fail-Closed untested
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps({"asset_sha256": sha, "harness_ref": f"{spec['id']}@{spec['version']}", "reviewer_agent": "gate-auditor", "must_not_violations": 0}),
+        encoding="utf-8",
+    )
+    v_invalid = evaluate_asset(png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"])
+    assert v_invalid["rule_results"][0]["status"] == "untested"
+
+    # 2. Valid failing 4D vlm_review.json -> rework_actions propagate into rework_ticket
+    (asset_dir / "vlm_review.json").write_text(
+        json.dumps({
+            "asset_sha256": sha,
+            "harness_ref": f"{spec['id']}@{spec['version']}",
+            "reviewer_agent": "gate-auditor",
+            "must_not_violations": 1,
+            "overall_style_score": 2.5,
+            "reasons": ["harsh neon rim"],
+            "rework_actions": ["replace neon rim with warm rice paper edge #E6DFD0"],
+            "pass": False,
+        }),
+        encoding="utf-8",
+    )
+    v_fail = evaluate_asset(png_path, spec, asset_type="ui_icon", asset_dir=asset_dir, offline=False, only_rules=["G-2D-VLM"])
+    assert v_fail["overall_status"] == "fail"
+    ticket = v_fail["rework_ticket"]
+    assert any("replace neon rim" in s for s in ticket["suggestions"])
+    assert "replace neon rim with warm rice paper edge #E6DFD0" in ticket["prompt_adjustments"]

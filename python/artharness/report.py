@@ -64,7 +64,7 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
                 extractor_durations.setdefault(rr["extractor"], []).append(float(rr.get("duration_ms", 0.0)))
                 val = rr.get("actual_value")
                 if isinstance(val, (int, float)) and not isinstance(val, bool) and rr.get("metric") in (
-                    "median_ciede2000_to_palette", "clipped_black_ratio", "foreground_fill_ratio"
+                    "median_ciede2000_to_palette", "ciede2000_to_palette", "clipped_black_ratio", "foreground_fill_ratio"
                 ):
                     metric_series.setdefault(str(rr["metric"]), []).append(float(val))
         else:
@@ -122,7 +122,11 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         avg = sum(vals) / len(vals)
         std = (sum((x - avg) ** 2 for x in vals) / len(vals)) ** 0.5
         batch_consistency[m_name] = {"count": len(vals), "mean": round(avg, 3), "std": round(std, 3), "spread": round(max(vals) - min(vals), 3)}
-    batch_consistency["high_style_variance"] = bool(batch_consistency.get("median_ciede2000_to_palette", {}).get("std", 0.0) > 6.0)
+    pal_std = max(
+        batch_consistency.get("median_ciede2000_to_palette", {}).get("std", 0.0),
+        batch_consistency.get("ciede2000_to_palette", {}).get("std", 0.0),
+    )
+    batch_consistency["high_style_variance"] = bool(pal_std > 6.0)
 
     return {
         "total_assets": total, "with_provenance": with_provenance, "with_verdict": with_verdict,
