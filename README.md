@@ -9,8 +9,8 @@
 - **Agent 角色契约**：[`harness/agents/`](./harness/agents/)（`art-director` / `lookdev-supervisor` / `prompt-compiler` / `gate-auditor` / `delivery-steward`）
 - **标准跨 Agent 技能包**：[`.agents/skills/`](./.agents/skills/)（`spec-author` / `asset-manage` / `prompt-compile` / `art-review` / `rework-loop` / `engine-deliver` / `harness-maintain`）
 - **风格规范（Spec as Code）**：[`harness/styles/`](./harness/styles/)（影视 `noir-rain-film`；游戏 `ink-tactics`、`gaoda-starvalley`、`pengame-chiikawa-arena`、`h5game-london-godot`）
-- **开箱即用模板**：[`harness/templates/`](./harness/templates/)（`style-spec-starter.yaml`、`film-shot-manifest.yaml`、`game-asset-manifest.yaml`、`vlm-review-example.json`）
-- **JSON Schema 与 CI 门禁**：[`harness/schemas/`](./harness/schemas/)（含 `vlm-review.schema.json`） · [`.github/workflows/harness-gate.yml`](./.github/workflows/harness-gate.yml)
+- **开箱即用模板**：[`harness/templates/`](./harness/templates/)（`style-spec-starter.yaml`、`film-shot-manifest.yaml`、`game-asset-manifest.yaml`、`vlm-review-example.json`、`gitattributes-art.template`、`report-board.html`）
+- **JSON Schema 与 CI 门禁**：[`harness/schemas/`](./harness/schemas/)（含 `vlm-review.schema.json`、`asset-card.schema.json`） · [`.github/workflows/harness-gate.yml`](./.github/workflows/harness-gate.yml)
 - **引擎与 DCC 交付目标**：`godot`、`unity`、`unreal`、`threejs`、`blender`、`film_dcc`（[`harness/engines/`](./harness/engines/) · [`harness/scripts/blender_turntable.py`](./harness/scripts/blender_turntable.py)）
 - **工具与参考图授权边界库**：[`harness/catalog/tools.yaml`](./harness/catalog/tools.yaml) · [`harness/catalog/references.yaml`](./harness/catalog/references.yaml)
 - **规划与参考归档**：[`docs/planning-guide.md`](./docs/planning-guide.md) · [`docs/art-reference-index.md`](./docs/art-reference-index.md)
@@ -38,20 +38,22 @@ artharness validate-spec harness/styles/ink-tactics.yaml
 artharness validate-catalog harness/catalog
 artharness validate-brief path/to/generation-brief.json
 
-# 2. 2D / Godot .tres / 3D 资产入库与确定性校验（3D 强制校验 --parent-2d）
-artharness ingest path/to/ui_sword_v01.png --spec harness/styles/ink-tactics.yaml --type ui_icon --tool comfyui --license-status owned --check
-artharness ingest path/to/chr_hero_v01.glb --spec harness/styles/ink-tactics.yaml --type character --tool tripo --parent-2d assets/character/chr_2d_v01 --license-status owned --check
-artharness check assets/ui_icon/ui_sword_v01 --spec harness/styles/ink-tactics.yaml
-artharness override assets/ui_icon/ui_sword_v01/verdict.json --reviewer "审校人" --decision approve_exception --reason "临时占位，下版重绘"
+# 2. 2D / Godot .tres / 3D 资产入库与确定性校验（推荐 --rev auto 不可变修订；3D 强制校验 --parent-2d）
+artharness ingest path/to/ui_sword.png --spec harness/styles/ink-tactics.yaml --type ui_icon --asset-id ui_sword --rev auto --tool comfyui --stage concept --tag ch01 --license-status owned --check
+artharness ingest path/to/chr_hero.glb --spec harness/styles/ink-tactics.yaml --type character --asset-id chr_hero --rev auto --tool tripo --parent-2d assets/character/chr_2d --license-status owned --check
+artharness check assets/ui_icon/ui_sword --spec harness/styles/ink-tactics.yaml
+artharness history assets/ui_icon/ui_sword
+artharness override assets/ui_icon/ui_sword/revisions/r01/verdict.json --reviewer "审校人" --decision approve_exception --reason "临时占位，下版重绘"
 
 # 3. 引擎导入预检、隐式 AI 标识写入与合规打包交付
 artharness scaffold-engine --engine all --dest ./engine_gates
-artharness verify-import assets/ui_icon/ui_sword_v01 --engine godot --spec harness/styles/ink-tactics.yaml
-artharness embed-label assets/ui_icon/ui_sword_v01 --output dist/ui_sword_v01.labeled.png --producer "ArtHarness"
+artharness verify-import assets/ui_icon/ui_sword --engine godot --spec harness/styles/ink-tactics.yaml
+artharness embed-label assets/ui_icon/ui_sword --output dist/ui_sword.labeled.png --producer "ArtHarness"
 artharness package-delivery --assets-dir assets --output-dir dist/delivery --engine godot --spec harness/styles/ink-tactics.yaml
 
-# 4. 汇总报告与金标集回归
+# 4. 汇总报告（Markdown / JSON / 零依赖交互式静态 HTML 看板）与金标集回归
 artharness report --assets-dir assets --format md
+artharness report --assets-dir assets --format html > dist/art-board.html
 artharness eval-goldset harness/gold_set/manifest.json --spec harness/styles/ink-tactics.yaml --offline
 
 # 5. 运行完整测试套件

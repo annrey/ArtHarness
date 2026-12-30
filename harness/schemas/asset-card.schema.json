@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artharness.local/schemas/asset-card.schema.json",
+  "title": "ArtHarness Logical Asset Card (asset.yaml)",
+  "description": "Separates a stable logical asset identity and multi-dimensional taxonomy from immutable revision snapshots (revisions/rNN/).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "asset_id",
+    "asset_type",
+    "harness_ref",
+    "active_rev",
+    "lifecycle",
+    "revisions"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "asset_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "asset_type": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "harness_ref": { "type": "string", "pattern": "^.+@.+$" },
+    "active_rev": { "type": "string", "pattern": "^r[0-9]{2,}$" },
+    "lifecycle": {
+      "type": "string",
+      "enum": ["wip", "in_review", "approved", "locked", "deprecated", "archived"]
+    },
+    "stage": { "type": ["string", "null"] },
+    "scope": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "parent_asset": { "type": ["string", "null"] },
+    "revisions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["rev", "created_at", "file", "file_sha256", "tool"],
+        "properties": {
+          "rev": { "type": "string", "pattern": "^r[0-9]{2,}$" },
+          "created_at": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "file_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "tool": { "type": "string", "minLength": 1 },
+          "note": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

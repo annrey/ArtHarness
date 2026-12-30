@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ArtHarness 资产治理看板</title>
+<style>
+:root{--bg:#0d0e11;--panel:#16181e;--border:#262933;--text:#f2efe9;--muted:#9a9ca8;--pass:#34d399;--warn:#fbbf24;--fail:#f87171;--untested:#94a3b8;--accent:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+h1{margin:0 0 6px;font-size:22px;font-weight:700;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.kpi .label{font-size:12px;color:var(--muted)}
+.kpi .val{font-size:22px;font-weight:700;margin-top:4px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px}
+.filters input,.filters select{background:#0f1116;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:13px}
+.filters input{min-width:210px;flex:1}
+.tags-bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tag-chip{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--panel);color:var(--muted);cursor:pointer}
+.tag-chip.active{border-color:var(--accent);color:var(--text);background:#1b2638}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:13px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+tr.asset-row:hover{background:#1c1f27}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}
+.st-pass{background:rgba(52,211,153,.14);color:var(--pass)}
+.st-warn{background:rgba(251,191,36,.15);color:var(--warn)}
+.st-fail{background:rgba(248,113,113,.15);color:var(--fail)}
+.st-untested{background:rgba(148,163,184,.16);color:var(--untested)}
+.pill{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;border:1px solid var(--border);color:var(--muted);margin-right:4px;margin-bottom:2px}
+.btn-hist{background:#1f2430;color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer}
+.btn-hist:hover{border-color:var(--accent)}
+.hist-row td{background:#111318;padding:10px 16px}
+.timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.timeline li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;color:var(--muted)}
+.timeline li strong{color:var(--text)}
+.empty{text-align:center;color:var(--muted);padding:28px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+</style>
+</head>
+<body>
+<h1>ArtHarness 资产门禁报告</h1>
+<div class="sub" id="subtitle"></div>
+<div class="kpis" id="kpis"></div>
+<div class="filters">
+  <input id="q" type="search" placeholder="搜索 Asset ID / 标签 / Harness...">
+  <select id="fType"><option value="">全部类型 (Type)</option></select>
+  <select id="fStatus"><option value="">全部状态 (Status)</option><option value="pass">pass</option><option value="warn">warn</option><option value="fail">fail</option><option value="untested">untested</option></select>
+  <select id="fStage"><option value="">全部阶段 (Stage)</option></select>
+  <select id="fLife"><option value="">全部生命周期 (Lifecycle)</option></select>
+</div>
+<div class="tags-bar" id="tagsBar"></div>
+<table>
+  <thead>
+    <tr><th>Asset ID</th><th>Rev</th><th>Type / Stage</th><th>Tags</th><th>Tool</th><th>Harness</th><th>Status</th><th>Overrides</th><th>History</th></tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+<script>
+const DATA = /*__ARTHARNESS_DATA__*/{};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const fps = DATA.first_pass_stats || {};
+const bc = DATA.batch_consistency || {};
+document.getElementById("subtitle").textContent =
+  `状态分布：${JSON.stringify(DATA.status_counts || {})} · 风格离散告警：${bc.high_style_variance ? "⚠️ high_style_variance" : "正常"}`;
+
+const kpis = [
+  ["总资产数", DATA.total_assets ?? 0],
+  ["溯源覆盖率", `${DATA.provenance_coverage_pct ?? 0}%`],
+  ["一次通过率", `${fps.first_pass_rate_pct ?? 0}%`],
+  ["含 Warn 通过率", `${fps.first_pass_or_warn_rate_pct ?? 0}%`]
+];
+document.getElementById("kpis").innerHTML = kpis.map(([l,v]) =>
+  `<div class="kpi"><div class="label">${esc(l)}</div><div class="val">${esc(v)}</div></div>`
+).join("");
+
+const assets = DATA.assets || [];
+const fillSelect = (id, vals) => {
+  const el = document.getElementById(id);
+  [...new Set(vals.filter(Boolean))].sort().forEach(v => {
+    const o = document.createElement("option"); o.value = v; o.textContent = v; el.appendChild(o);
+  });
+};
+fillSelect("fType", assets.map(a => a.asset_type));
+fillSelect("fStage", assets.map(a => a.stage));
+fillSelect("fLife", assets.map(a => a.lifecycle));
+
+let activeTag = "";
+const allTags = [...new Set(assets.flatMap(a => a.tags || []))].sort();
+const tagsBar = document.getElementById("tagsBar");
+const renderTags = () => {
+  tagsBar.innerHTML = allTags.map(t =>
+    `<span class="tag-chip ${activeTag === t ? "active" : ""}" data-tag="${esc(t)}">#${esc(t)}</span>`
+  ).join("");
+  tagsBar.querySelectorAll(".tag-chip").forEach(el => {
+    el.onclick = () => { activeTag = activeTag === el.dataset.tag ? "" : el.dataset.tag; renderTags(); render(); };
+  });
+};
+renderTags();
+
+const expanded = new Set();
+const render = () => {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const ft = document.getElementById("fType").value;
+  const fs = document.getElementById("fStatus").value;
+  const fst = document.getElementById("fStage").value;
+  const fl = document.getElementById("fLife").value;
+  const filtered = assets.filter(a => {
+    if (ft && a.asset_type !== ft) return false;
+    if (fs && a.overall_status !== fs) return false;
+    if (fst && (a.stage || "") !== fst) return false;
+    if (fl && (a.lifecycle || "") !== fl) return false;
+    if (activeTag && !(a.tags || []).includes(activeTag)) return false;
+    if (q) {
+      const hay = `${a.asset_id} ${a.asset_type} ${a.harness_ref} ${(a.tags||[]).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const tbody = document.getElementById("tbody");
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty">无匹配资产</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = filtered.map((a, idx) => {
+    const key = `${a.asset_id}:${a.rev || idx}`;
+    const revs = a.revisions || [];
+    const hasHist = revs.length > 0;
+    const isOpen = expanded.has(key);
+    const st = a.overall_status || "untested";
+    const row = `<tr class="asset-row">
+      <td><code>${esc(a.asset_id)}</code>${a.lifecycle ? ` <span class="pill">${esc(a.lifecycle)}</span>` : ""}</td>
+      <td>${a.rev ? `<code>${esc(a.rev)}</code>` : "-"}</td>
+      <td>${esc(a.asset_type)}${a.stage ? `<div class="pill">${esc(a.stage)}</div>` : ""}</td>
+      <td>${(a.tags || []).map(t => `<span class="pill">#${esc(t)}</span>`).join("") || "-"}</td>
+      <td>${esc(a.tool || "unknown")}</td>
+      <td><code>${esc(a.harness_ref)}</code></td>
+      <td><span class="badge st-${esc(st)}">${esc(st)}</span></td>
+      <td>${a.override_count ?? 0}</td>
+      <td>${hasHist ? `<button class="btn-hist" data-key="${esc(key)}">${isOpen ? "收起" : `历史 (${revs.length})`}</button>` : "-"}</td>
+    </tr>`;
+    if (!hasHist || !isOpen) return row;
+    const histHtml = `<tr class="hist-row"><td colspan="9"><ul class="timeline">${revs.map(r =>
+      `<li><strong>${r.active ? "★ " : ""}${esc(r.rev)}</strong><span class="badge st-${esc(r.overall_status)}">${esc(r.overall_status)}</span><code>${esc(r.file)}</code><span>${esc(r.tool)}</span><code>${esc((r.file_sha256||"").slice(0,10))}</code><span>${esc(r.created_at)}</span></li>`
+    ).join("")}</ul></td></tr>`;
+    return row + histHtml;
+  }).join("");
+  tbody.querySelectorAll(".btn-hist").forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.dataset.key;
+      expanded.has(k) ? expanded.delete(k) : expanded.add(k);
+      render();
+    };
+  });
+};
+["q","fType","fStatus","fStage","fLife"].forEach(id => {
+  document.getElementById(id).addEventListener("input", render);
+  document.getElementById(id).addEventListener("change", render);
+});
+render();
+</script>
+</body>
+</html>

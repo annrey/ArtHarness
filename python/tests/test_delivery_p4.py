@@ -273,7 +273,7 @@ def test_scaffold_engine_and_p4_cli_and_server(tmp_path: Path) -> None:
     assert (dest / "unreal" / "ue_data_validation.py").exists()
 
     ok_dir, _ = _make_asset(tmp_path, "ui_icon", "ui_api_v01", overall_status="pass")
-    _make_asset(tmp_path, "ui_icon", "ui_bad_v01", overall_status="fail")
+    bad_dir, _ = _make_asset(tmp_path, "ui_icon", "ui_bad_v01", overall_status="fail")
 
     # Test embed-label CLI
     labeled_out = tmp_path / "labeled_api.png"
@@ -284,7 +284,16 @@ def test_scaffold_engine_and_p4_cli_and_server(tmp_path: Path) -> None:
     assert emb_res.exit_code == 0, emb_res.output
     assert read_embedded_implicit_label(labeled_out)["AIGC"]["ContentProducer"] == "SoloDev"
 
-    # Test verify-import CLI
+    # Test verify-import CLI (json + default text format for both allowed & blocked assets)
     v_res = runner.invoke(main, ["verify-import", str(ok_dir), "--engine", "unity", "--format", "json"])
     assert v_res.exit_code == 0
     assert json.loads(v_res.output)["allowed"] is True
+
+    v_text_ok = runner.invoke(main, ["verify-import", str(ok_dir), "--engine", "godot"])
+    assert v_text_ok.exit_code == 0, v_text_ok.output
+    assert "ui_api_v01 -> godot (blocking=0" in v_text_ok.output
+
+    v_text_bad = runner.invoke(main, ["verify-import", str(bad_dir), "--engine", "godot"])
+    assert v_text_bad.exit_code == 2, v_text_bad.output
+    assert "[BLOCK]" in v_text_bad.output
+    assert "verdict_not_approved:fail" in v_text_bad.output

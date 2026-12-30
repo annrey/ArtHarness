@@ -1,29 +1,42 @@
 from __future__ import annotations
 
-import html
 import json
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from .engine import evaluate_asset, load_spec
+from .utils import find_asset_card, load_asset_card, repo_root
 
 
-def _discover_asset_dirs(assets_dir: Path) -> list[Path]:
+def _discover_asset_dirs(assets_dir: Path, *, include_history: bool = False) -> list[Path]:
     found: list[Path] = []
     if not assets_dir.exists():
         return found
-    for prov_or_vrd in assets_dir.rglob("provenance.json"):
-        if prov_or_vrd.parent not in found:
-            found.append(prov_or_vrd.parent)
-    for vrd in assets_dir.rglob("verdict.json"):
-        if vrd.parent not in found:
-            found.append(vrd.parent)
+    logical_roots: set[Path] = set()
+    for card_path in sorted(assets_dir.rglob("asset.yaml")):
+        lroot = card_path.parent
+        logical_roots.add(lroot)
+        card = load_asset_card(lroot) or {}
+        rev_root = lroot / "revisions"
+        if include_history and rev_root.exists():
+            for rdir in sorted(p for p in rev_root.iterdir() if p.is_dir()):
+                if (rdir / "provenance.json").exists() or (rdir / "verdict.json").exists():
+                    found.append(rdir)
+        elif isinstance(card.get("active_rev"), str):
+            active = rev_root / card["active_rev"]
+            if active.exists():
+                found.append(active)
+    for fname in ("provenance.json", "verdict.json"):
+        for marker in assets_dir.rglob(fname):
+            adir = marker.parent
+            if adir not in found and not any(lr in adir.parents for lr in logical_roots):
+                found.append(adir)
     return sorted(found)
 
 
-def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
-    asset_dirs = _discover_asset_dirs(assets_dir)
+def collect_project_summary(assets_dir: Path, *, include_history: bool = False) -> dict[str, Any]:
+    asset_dirs = _discover_asset_dirs(assets_dir, include_history=include_history)
     status_counts: Counter[str] = Counter()
     rule_fail_counts: Counter[str] = Counter()
     extractor_durations: dict[str, list[float]] = {}
@@ -44,6 +57,7 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
         vrd_path = adir / "verdict.json"
         prov = json.loads(prov_path.read_text(encoding="utf-8")) if prov_path.exists() else None
         vrd = json.loads(vrd_path.read_text(encoding="utf-8")) if vrd_path.exists() else None
+        card_root, card = find_asset_card(adir)
 
         overall_status = vrd["overall_status"] if vrd else "untested"
         gen = (prov or {}).get("generator", {}) if isinstance(prov, dict) else {}
@@ -87,9 +101,22 @@ def collect_project_summary(assets_dir: Path) -> dict[str, Any]:
                 {"attempt_index": attempt_index if attempt_index is not None else 1, "overall_status": overall_status}
             )
 
+        revisions_hist: list[dict[str, Any]] = []
+        if card and card_root is not None:
+            act = card.get("active_rev")
+            for item in card.get("revisions", []):
+                rv_vrd = card_root / "revisions" / item["rev"] / "verdict.json"
+                rv_st = json.loads(rv_vrd.read_text(encoding="utf-8")).get("overall_status", "untested") if rv_vrd.exists() else "untested"
+                revisions_hist.append({**item, "active": item["rev"] == act, "overall_status": rv_st})
+
         rows.append({
             "asset_id": (vrd or prov or {}).get("asset_id", adir.name),
             "asset_type": (vrd or prov or {}).get("asset_type", "unknown"),
+            "rev": adir.name if adir.parent.name == "revisions" else None,
+            "lifecycle": (card or {}).get("lifecycle"),
+            "stage": (card or {}).get("stage"),
+            "tags": list((card or {}).get("tags", [])) if card else [],
+            "revisions": revisions_hist,
             "harness_ref": (vrd or prov or {}).get("harness_ref", ""),
             "tool": tool, "batch_id": batch_id, "attempt_index": attempt_index,
             "overall_status": overall_status, "has_provenance": prov is not None,
@@ -143,23 +170,9 @@ def format_report(summary: dict[str, Any], fmt: str = "md") -> str:
 
     fps = summary["first_pass_stats"]
     if fmt == "html":
-        rows_html = "\n".join(
-            f"<tr><td>{html.escape(r['asset_id'])}</td><td>{html.escape(r['asset_type'])}</td>"
-            f"<td>{html.escape(r.get('tool', 'unknown'))}</td><td>{html.escape(r['harness_ref'])}</td>"
-            f"<td>{html.escape(r['overall_status'])}</td><td>{'yes' if r['has_provenance'] else 'no'}</td>"
-            f"<td>{r['override_count']}</td></tr>"
-            for r in summary["assets"]
-        )
-        return (
-            "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>ArtHarness Report</title>"
-            "<body style='font-family:system-ui;background:#0a0a0b;color:#f4f1ea;padding:24px'>"
-            f"<h1>ArtHarness 资产门禁报告</h1><p>总资产：{summary['total_assets']} · 溯源覆盖率：{summary['provenance_coverage_pct']}% · "
-            f"一次通过率：{fps['first_pass_rate_pct']}%（{fps['passed_first_pass']} / {fps['total_first_pass']}） · "
-            f"状态分布：{html.escape(json.dumps(summary['status_counts'], ensure_ascii=False))}</p>"
-            "<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;border-color:#26252b'>"
-            "<thead><tr><th>Asset ID</th><th>Type</th><th>Tool</th><th>Harness</th><th>Status</th><th>Provenance</th><th>Overrides</th></tr></thead>"
-            f"<tbody>{rows_html}</tbody></table></body></html>"
-        )
+        tpl = (repo_root() / "harness" / "templates" / "report-board.html").read_text(encoding="utf-8")
+        safe_json = json.dumps(summary, ensure_ascii=False).replace("</", "<\\/")
+        return tpl.replace("/*__ARTHARNESS_DATA__*/{}", safe_json, 1)
 
     lines = [
         "# ArtHarness 资产门禁报告", "",

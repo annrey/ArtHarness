@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,18 +11,7 @@ import yaml
 from .extractors import EXTRACTOR_REGISTRY, ExtractorContext, ExtractorResult
 from .extractors.base import TurntableRenderer, VlmCaller
 from .schemas import validate_harness_spec, validate_verdict
-
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+from .utils import resolve_active_dir, sha256_file, utc_now_iso
 
 
 def load_spec(spec_path: Path) -> dict[str, Any]:
@@ -272,80 +259,37 @@ def evaluate_asset(
 
     def _eval_rule(rule: dict[str, Any], force_untested_reason: str | None = None) -> dict[str, Any]:
         expected, contract_err = _resolve_threshold(rule["threshold"], contract)
+
+        def _untested(
+            reason: str,
+            *,
+            exp: Any = expected,
+            res_obj: ExtractorResult | None = None,
+            err: str | None = None,
+        ) -> dict[str, Any]:
+            ev = {**(res_obj.evidence if res_obj else {}), "untested_reason": reason}
+            return {
+                "rule_id": rule["id"], "status": "untested", "severity": rule["severity"],
+                "extractor": rule["extractor"], "metric": rule["metric"], "actual_value": None,
+                "expected": exp, "evidence": ev,
+                "artifacts": res_obj.artifacts if res_obj else [],
+                "duration_ms": res_obj.duration_ms if res_obj else 0.0, "error": err,
+            }
+
         if force_untested_reason is not None:
-            return {
-                "rule_id": rule["id"],
-                "status": "untested",
-                "severity": rule["severity"],
-                "extractor": rule["extractor"],
-                "metric": rule["metric"],
-                "actual_value": None,
-                "expected": expected,
-                "evidence": {"untested_reason": force_untested_reason},
-                "artifacts": [],
-                "duration_ms": 0.0,
-                "error": None,
-            }
+            return _untested(force_untested_reason)
         if contract_err is not None:
-            return {
-                "rule_id": rule["id"],
-                "status": "untested",
-                "severity": rule["severity"],
-                "extractor": rule["extractor"],
-                "metric": rule["metric"],
-                "actual_value": None,
-                "expected": rule["threshold"],
-                "evidence": {"untested_reason": contract_err},
-                "artifacts": [],
-                "duration_ms": 0.0,
-                "error": None,
-            }
+            return _untested(contract_err, exp=rule["threshold"])
 
         res = _run_extractor(rule["extractor"])
         if res.error is not None:
-            return {
-                "rule_id": rule["id"],
-                "status": "untested",
-                "severity": rule["severity"],
-                "extractor": rule["extractor"],
-                "metric": rule["metric"],
-                "actual_value": None,
-                "expected": expected,
-                "evidence": {**res.evidence, "untested_reason": res.error},
-                "artifacts": res.artifacts,
-                "duration_ms": res.duration_ms,
-                "error": res.error,
-            }
+            return _untested(res.error, res_obj=res, err=res.error)
         if res.untested_reason is not None:
-            return {
-                "rule_id": rule["id"],
-                "status": "untested",
-                "severity": rule["severity"],
-                "extractor": rule["extractor"],
-                "metric": rule["metric"],
-                "actual_value": None,
-                "expected": expected,
-                "evidence": {**res.evidence, "untested_reason": res.untested_reason},
-                "artifacts": res.artifacts,
-                "duration_ms": res.duration_ms,
-                "error": None,
-            }
+            return _untested(res.untested_reason, res_obj=res)
 
         metric_name = rule["metric"]
         if metric_name not in res.metrics or res.metrics[metric_name] is None:
-            return {
-                "rule_id": rule["id"],
-                "status": "untested",
-                "severity": rule["severity"],
-                "extractor": rule["extractor"],
-                "metric": metric_name,
-                "actual_value": None,
-                "expected": expected,
-                "evidence": {**res.evidence, "untested_reason": f"missing_metric:{metric_name}"},
-                "artifacts": res.artifacts,
-                "duration_ms": res.duration_ms,
-                "error": None,
-            }
+            return _untested(f"missing_metric:{metric_name}", res_obj=res)
 
         actual = res.metrics[metric_name]
         override_status = res.status_overrides.get(metric_name)
@@ -461,7 +405,8 @@ class PreGateError(ValueError):
 
 def verify_parent_2d_gate(parent_2d: Path) -> dict[str, Any]:
     """Strictly enforce '2D 过审后才做 3D' pre-gate against a parent 2D verdict.json."""
-    vrd_path = parent_2d / "verdict.json" if parent_2d.is_dir() else parent_2d
+    resolved_parent = resolve_active_dir(parent_2d)
+    vrd_path = resolved_parent / "verdict.json" if resolved_parent.is_dir() else resolved_parent
     if not vrd_path.exists():
         raise PreGateError(
             f"2D pre-gate blocked: verdict.json not found at {vrd_path}. "

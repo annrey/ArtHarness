@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from ..color_science import ciede2000_matrix, hex_to_lab, rgb_array_to_lab
+from ..color_science import ciede2000_matrix, rgb_array_to_lab, swatches_to_lab_array
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 _COLOR_RE = re.compile(
@@ -82,13 +82,7 @@ class GodotMaterialExtractor(BaseExtractor):
         ciede2000_val: float | None = None
         nearest_swatch: str | None = None
         if swatches:
-            swatch_labs = np.array(
-                [
-                    tuple(sw["lab"]) if "lab" in sw and len(sw["lab"]) == 3 else hex_to_lab(sw["hex"])
-                    for sw in swatches
-                ],
-                dtype=np.float64,
-            )
+            swatch_labs = swatches_to_lab_array(swatches)
             px_rgb = np.array([[r * 255.0, g * 255.0, b * 255.0]], dtype=np.float64)
             px_lab = rgb_array_to_lab(px_rgb)
             dists = ciede2000_matrix(px_lab, swatch_labs)[0]

@@ -1,21 +1,13 @@
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 from ..schemas import validate_provenance
+from ..utils import sha256_file
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 _INVALID_LICENSE_STATUSES = {"", "unknown", "observation_only"}
-
-
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class ProvenanceCheckExtractor(BaseExtractor):
@@ -54,7 +46,7 @@ class ProvenanceCheckExtractor(BaseExtractor):
         sha_matches = False
         actual_sha = None
         if ctx.asset_path.exists():
-            actual_sha = _sha256_file(ctx.asset_path)
+            actual_sha = sha256_file(ctx.asset_path)
             sha_matches = payload.get("file_sha256") == actual_sha
 
         metrics = {

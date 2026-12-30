@@ -6,14 +6,11 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-
-def _repo_root() -> Path:
-    # python/artharness/schemas.py -> repo root
-    return Path(__file__).resolve().parents[2]
+from .utils import repo_root
 
 
 def _load_schema(relative_path: str) -> dict[str, Any]:
-    path = _repo_root() / relative_path
+    path = repo_root() / relative_path
     with path.open("r", encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -59,3 +56,7 @@ def validate_generation_brief(payload: dict[str, Any]) -> list[str]:
 
 def validate_vlm_review(payload: dict[str, Any]) -> list[str]:
     return validate_against_schema("harness/schemas/vlm-review.schema.json", payload)
+
+
+def validate_asset_card(payload: dict[str, Any]) -> list[str]:
+    return validate_against_schema("harness/schemas/asset-card.schema.json", payload)
