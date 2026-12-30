@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from ..color_science import ciede2000_matrix, hex_to_lab, rgb_array_to_lab
+from ..color_science import ciede2000_matrix, rgb_array_to_lab, swatches_to_lab_array
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 
@@ -60,13 +60,7 @@ class ColorPaletteLabExtractor(BaseExtractor):
         if not swatches:
             return ExtractorResult(untested_reason="palette_swatches_empty")
 
-        swatch_labs = np.array(
-            [
-                tuple(sw["lab"]) if "lab" in sw and len(sw["lab"]) == 3 else hex_to_lab(sw["hex"])
-                for sw in swatches
-            ],
-            dtype=np.float64,
-        )
+        swatch_labs = swatches_to_lab_array(swatches)
         swatch_names = [sw["name"] for sw in swatches]
 
         with Image.open(ctx.asset_path) as img:

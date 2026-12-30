@@ -1,22 +1,14 @@
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 from ..schemas import validate_vlm_review
+from ..utils import sha256_file
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 
 REVIEW_FILENAME = "vlm_review.json"
-
-
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class VlmRubricExtractor(BaseExtractor):
@@ -87,7 +79,7 @@ class VlmRubricExtractor(BaseExtractor):
                 evidence={"review_path": str(review_path), "schema_errors": schema_errors},
             )
 
-        expected_sha = _sha256_file(ctx.asset_path)
+        expected_sha = sha256_file(ctx.asset_path)
         recorded_sha = str(review.get("asset_sha256", "")).strip()
         if recorded_sha != expected_sha:
             return ExtractorResult(

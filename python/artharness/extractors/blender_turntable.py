@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import shutil
 import statistics
 import subprocess
@@ -8,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from ..utils import repo_root, sha256_file
 from .base import BaseExtractor, ExtractorContext, ExtractorResult
 from .color_palette import ColorPaletteLabExtractor
 from .luminance import LuminanceHistogramExtractor
@@ -16,20 +16,8 @@ from .vlm_rubric import VlmRubricExtractor
 TURNTABLE_VIEWS = ["front", "back", "left", "right", "three_quarter", "top"]
 
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
-
-
 def _blender_script_path() -> Path:
-    return _repo_root() / "harness" / "scripts" / "blender_turntable.py"
-
-
-def _sha12_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()[:12]
+    return repo_root() / "harness" / "scripts" / "blender_turntable.py"
 
 
 def _resolve_cache_dir(ctx: ExtractorContext, sha12: str) -> Path | None:
@@ -57,7 +45,7 @@ class BlenderTurntableExtractor(BaseExtractor):
         if not ctx.asset_path.exists():
             return ExtractorResult(untested_reason=f"file_not_found:{ctx.asset_path}")
 
-        sha12 = _sha12_file(ctx.asset_path)
+        sha12 = sha256_file(ctx.asset_path)[:12]
         cache_dir = _resolve_cache_dir(ctx, sha12)
         script_path = _blender_script_path()
         cache_hit = False

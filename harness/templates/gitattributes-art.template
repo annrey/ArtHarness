@@ -1,0 +1,44 @@
+# ArtHarness Recommended .gitattributes Template (Tier 1: Git + Git LFS)
+# Copy to your project root as `.gitattributes` after running `git lfs install`.
+# Principle: Control Plane (YAML/JSON/MD/Engine scripts) stays in plain Git;
+#            Data Plane (heavy binary art assets) is tracked via Git LFS.
+
+# --- Control Plane (Always Plain Git, Diffable & Auditable) ---
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.tres text eol=lf
+*.gd text eol=lf
+*.cs text eol=lf
+*.py text eol=lf
+
+# --- 2D Raster & Source Art (Git LFS) ---
+*.png filter=lfs diff=lfs merge=lfs -text
+*.jpg filter=lfs diff=lfs merge=lfs -text
+*.jpeg filter=lfs diff=lfs merge=lfs -text
+*.webp filter=lfs diff=lfs merge=lfs -text
+*.tga filter=lfs diff=lfs merge=lfs -text
+*.tif filter=lfs diff=lfs merge=lfs -text
+*.tiff filter=lfs diff=lfs merge=lfs -text
+*.exr filter=lfs diff=lfs merge=lfs -text
+*.hdr filter=lfs diff=lfs merge=lfs -text
+*.psd filter=lfs diff=lfs merge=lfs -text
+*.psb filter=lfs diff=lfs merge=lfs -text
+*.kra filter=lfs diff=lfs merge=lfs -text
+*.clip filter=lfs diff=lfs merge=lfs -text
+
+# --- 3D Models, DCC Sources & LUTs (Git LFS) ---
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.vrm filter=lfs diff=lfs merge=lfs -text
+*.fbx filter=lfs diff=lfs merge=lfs -text
+*.obj filter=lfs diff=lfs merge=lfs -text
+*.blend filter=lfs diff=lfs merge=lfs -text
+*.usd filter=lfs diff=lfs merge=lfs -text
+*.usdz filter=lfs diff=lfs merge=lfs -text
+*.abc filter=lfs diff=lfs merge=lfs -text
+*.cube filter=lfs diff=lfs merge=lfs -text
+
+# --- Video / Storyboard Animatics (Git LFS) ---
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+*.mov filter=lfs diff=lfs merge=lfs -text

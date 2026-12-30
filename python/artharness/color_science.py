@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 
 import numpy as np
@@ -69,89 +68,14 @@ def hex_to_lab(hex_color: str) -> tuple[float, float, float]:
     return rgb_to_lab(r, g, b)
 
 
-def ciede2000_from_lab(
-    lab1: tuple[float, float, float],
-    lab2: tuple[float, float, float],
+def ciede2000_matrix(
+    labs_a: np.ndarray,
+    labs_b: np.ndarray,
     k_l: float = 1.0,
     k_c: float = 1.0,
     k_h: float = 1.0,
-) -> float:
-    """Exact CIEDE2000 color difference (Sharma, Wu, and Dalal 2005)."""
-    L1, a1, b1 = lab1
-    L2, a2, b2 = lab2
-
-    C1 = math.sqrt(a1 * a1 + b1 * b1)
-    C2 = math.sqrt(a2 * a2 + b2 * b2)
-    Cbar = 0.5 * (C1 + C2)
-    Cbar7 = Cbar**7
-    G = 0.5 * (1.0 - math.sqrt(Cbar7 / (Cbar7 + POW_25_7)))
-
-    a1p = (1.0 + G) * a1
-    a2p = (1.0 + G) * a2
-    C1p = math.sqrt(a1p * a1p + b1 * b1)
-    C2p = math.sqrt(a2p * a2p + b2 * b2)
-
-    def _hp(bp: float, ap: float) -> float:
-        if ap == 0.0 and bp == 0.0:
-            return 0.0
-        deg = math.degrees(math.atan2(bp, ap))
-        return deg if deg >= 0.0 else deg + 360.0
-
-    h1p = _hp(b1, a1p)
-    h2p = _hp(b2, a2p)
-
-    dLp = L2 - L1
-    dCp = C2p - C1p
-
-    if C1p * C2p == 0.0:
-        dhp = 0.0
-        Hbarp = h1p + h2p
-    else:
-        diff = h2p - h1p
-        if abs(diff) <= 180.0:
-            dhp = diff
-        elif diff > 180.0:
-            dhp = diff - 360.0
-        else:
-            dhp = diff + 360.0
-
-        abs_diff = abs(h1p - h2p)
-        if abs_diff <= 180.0:
-            Hbarp = 0.5 * (h1p + h2p)
-        elif h1p + h2p < 360.0:
-            Hbarp = 0.5 * (h1p + h2p + 360.0)
-        else:
-            Hbarp = 0.5 * (h1p + h2p - 360.0)
-
-    dHp = 2.0 * math.sqrt(C1p * C2p) * math.sin(math.radians(dhp) * 0.5)
-    Lbarp = 0.5 * (L1 + L2)
-    Cbarp = 0.5 * (C1p + C2p)
-
-    T = (
-        1.0
-        - 0.17 * math.cos(math.radians(Hbarp - 30.0))
-        + 0.24 * math.cos(math.radians(2.0 * Hbarp))
-        + 0.32 * math.cos(math.radians(3.0 * Hbarp + 6.0))
-        - 0.20 * math.cos(math.radians(4.0 * Hbarp - 63.0))
-    )
-
-    d_theta = 30.0 * math.exp(-(((Hbarp - 275.0) / 25.0) ** 2))
-    Cbarp7 = Cbarp**7
-    RC = 2.0 * math.sqrt(Cbarp7 / (Cbarp7 + POW_25_7))
-    L50_sq = (Lbarp - 50.0) ** 2
-    SL = 1.0 + (0.015 * L50_sq) / math.sqrt(20.0 + L50_sq)
-    SC = 1.0 + 0.045 * Cbarp
-    SH = 1.0 + 0.015 * Cbarp * T
-    RT = -math.sin(math.radians(2.0 * d_theta)) * RC
-
-    lt = dLp / (k_l * SL)
-    ct = dCp / (k_c * SC)
-    ht = dHp / (k_h * SH)
-    return math.sqrt(max(0.0, lt * lt + ct * ct + ht * ht + RT * ct * ht))
-
-
-def ciede2000_matrix(labs_a: np.ndarray, labs_b: np.ndarray) -> np.ndarray:
-    """Vectorized CIEDE2000 distance matrix of shape (N, M)."""
+) -> np.ndarray:
+    """Vectorized CIEDE2000 distance matrix (Sharma, Wu, and Dalal 2005) of shape (N, M)."""
     A = np.asarray(labs_a, dtype=np.float64)[:, None, :]  # (N, 1, 3)
     B = np.asarray(labs_b, dtype=np.float64)[None, :, :]  # (1, M, 3)
 
@@ -215,11 +139,35 @@ def ciede2000_matrix(labs_a: np.ndarray, labs_b: np.ndarray) -> np.ndarray:
     SH = 1.0 + 0.015 * Cbarp * T
     RT = -np.sin(np.radians(2.0 * d_theta)) * RC
 
-    lt = dLp / SL
-    ct = dCp / SC
-    ht = dHp / SH
+    lt = dLp / (k_l * SL)
+    ct = dCp / (k_c * SC)
+    ht = dHp / (k_h * SH)
     return np.sqrt(np.clip(lt * lt + ct * ct + ht * ht + RT * ct * ht, 0.0, None))
+
+
+def ciede2000_from_lab(
+    lab1: tuple[float, float, float],
+    lab2: tuple[float, float, float],
+    k_l: float = 1.0,
+    k_c: float = 1.0,
+    k_h: float = 1.0,
+) -> float:
+    """Exact CIEDE2000 color difference (Sharma, Wu, and Dalal 2005)."""
+    return float(
+        ciede2000_matrix(np.array([lab1]), np.array([lab2]), k_l=k_l, k_c=k_c, k_h=k_h)[0, 0]
+    )
 
 
 def ciede2000_hex(hex_a: str, hex_b: str) -> float:
     return ciede2000_from_lab(hex_to_lab(hex_a), hex_to_lab(hex_b))
+
+
+def swatches_to_lab_array(swatches: list[dict]) -> np.ndarray:
+    """Convert spec palette swatches to an (S, 3) float64 CIE Lab array."""
+    return np.array(
+        [
+            tuple(sw["lab"]) if "lab" in sw and len(sw["lab"]) == 3 else hex_to_lab(sw["hex"])
+            for sw in swatches
+        ],
+        dtype=np.float64,
+    )

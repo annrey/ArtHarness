@@ -11,21 +11,18 @@ from .credentials import embed_implicit_label, read_embedded_implicit_label
 from .engine import sha256_file, utc_now_iso
 from .report import _discover_asset_dirs
 from .schemas import validate_delivery_manifest, validate_provenance, validate_verdict
+from .utils import find_asset_card, repo_root, resolve_active_dir
 
 SUPPORTED_ENGINES = ("godot", "unity", "unreal", "threejs", "blender", "film_dcc")
 _INVALID_LICENSE_STATUSES = {"", "unknown", "observation_only"}
 _EMBEDDABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".glb", ".vrm", ".gltf"}
 
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
-
-
 def _resolve_asset_paths(target: Path) -> tuple[Path | None, Path | None]:
     """Return (asset_dir, asset_file) from an asset directory or asset file path."""
     if target.is_dir():
-        asset_dir = target
-        export_dir = target / "export"
+        asset_dir = resolve_active_dir(target)
+        export_dir = asset_dir / "export"
         if export_dir.exists():
             candidates = sorted(p for p in export_dir.iterdir() if p.is_file())
         else:
@@ -36,7 +33,7 @@ def _resolve_asset_paths(target: Path) -> tuple[Path | None, Path | None]:
             }
             candidates = sorted(
                 p
-                for p in target.iterdir()
+                for p in asset_dir.iterdir()
                 if p.is_file()
                 and p.name not in meta_names
                 and not p.name.endswith(".c2pa.json")
@@ -106,6 +103,10 @@ def evaluate_engine_import_gate(
     prov_path = (asset_dir / "provenance.json") if asset_dir else None
     vrd_path = (asset_dir / "verdict.json") if asset_dir else None
     receipt_path = (asset_dir / "delivery_receipt.json") if asset_dir else None
+    if asset_dir is not None:
+        _, card = find_asset_card(asset_dir)
+        if card and card.get("lifecycle") in ("deprecated", "archived"):
+            errors.append(f"asset_lifecycle_{card['lifecycle']}")
 
     prov: dict[str, Any] | None = None
     if prov_path is None or not prov_path.exists():
@@ -543,7 +544,7 @@ def scaffold_engine_templates(engine: str, dest_dir: Path) -> list[Path]:
             f"Unsupported engine {engine!r}. Expected one of: godot, unity, unreal, all"
         )
 
-    src_root = _repo_root() / "harness" / "engines"
+    src_root = repo_root() / "harness" / "engines"
     copied: list[Path] = []
     for eng in targets:
         eng_src = src_root / eng
